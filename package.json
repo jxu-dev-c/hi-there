@@ -14,6 +14,7 @@
     "test:ui": "playwright test",
     "ios": "npm run access && open .local/Hi-There-access.html",
     "test:playback": "node tests/playback.mjs",
+    "test:login": "tsx --test scripts/check-login.ts",
     "test:live": "tsx scripts/smoke.ts",
     "access": "tsx scripts/access.ts"
   },
