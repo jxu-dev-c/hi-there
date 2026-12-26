@@ -3,10 +3,10 @@ import { AudioEngine, AudioIssue, rms } from './audio'
 import { appendText, readPreferences } from './conversation'
 import type { Line, Preferences } from './conversation'
 import { isLanguage } from '../shared/protocol'
-import type { Mode, Pair, Problem, Update } from '../shared/protocol'
+import type { DeviceRole, Mode, Pair, Problem, Update } from '../shared/protocol'
 
-export type Stage = 'idle' | 'opening' | 'pairing' | 'invite' | 'paired' | 'connecting'
-  | 'testing' | 'tested' | 'armed' | 'live' | 'paused' | 'guest' | 'left'
+export type Stage = 'idle' | 'opening' | 'roles' | 'pairing' | 'invite' | 'paired' | 'connecting'
+  | 'testing' | 'tested' | 'confirming' | 'armed' | 'live' | 'paused' | 'guest' | 'left'
 type Status = { authorized: boolean, configured: boolean }
 type Invite = { url: string, qr: string }
 interface State {
@@ -17,6 +17,7 @@ interface State {
   guest: boolean
   needsTap: boolean
   invite?: Invite
+  role?: DeviceRole
   lines: Line[]
   linePair: Pair
   seconds: number
@@ -117,7 +118,7 @@ export class Session {
     if (patch.mode && patch.mode !== this.state.prefs.mode) this.end()
     const prefs = { ...this.state.prefs, ...patch }
     this.set({ prefs })
-    if (!this.state.guest) {
+    if (!this.state.guest && !this.ticket) {
       try { localStorage.setItem('hi-there:preferences', JSON.stringify(prefs)) } catch { /* Memory only. */ }
     }
     if (patch.volume !== undefined) this.engine?.bus?.volume(prefs.volume)
@@ -127,12 +128,17 @@ export class Session {
   clear() { this.set({ lines: [] }) }
 
   // Pairing and the earphone check require neither a microphone nor a paid call.
-  pairPocket() {
+  chooseDevice() {
+    if (this.state.stage === 'idle') this.set({ stage: 'roles' })
+  }
+  pairPocket(role?: DeviceRole) {
     const { prefs, stage, status, guest } = this.state
-    if (prefs.mode !== 'pocket' || (stage !== 'idle' && stage !== 'guest')) return
+    if (prefs.mode !== 'pocket' || !['roles', 'pairing', 'invite', 'guest'].includes(stage)) return
+    if (!guest && (!role || role === this.state.role)) return
     if (!navigator.onLine) return this.problem('offline')
     if (!guest && status && !status.configured) return this.problem('key')
     if (!guest && status && !status.authorized) return this.problem('auth')
+    this.set({ role, invite: undefined })
     this.connect('pocket')
   }
   private createEngine(generation: number) {
@@ -167,10 +173,12 @@ export class Session {
       if (generation === this.generation) this.problem('audio')
     }
   }
-  confirmHeadphones() {
+  async confirmHeadphones() {
     if (!this.pocketListener || this.state.stage !== 'tested' || !this.engine?.canPlay) return
-    this.cloud?.confirmHeadphones()
-    this.set({ stage: 'armed' })
+    const link = this.cloud
+    this.set({ stage: 'confirming' })
+    await link?.confirmHeadphones()
+    if (link && this.cloud === link) this.set({ stage: 'armed' })
   }
 
   async begin({ resume = false } = {}) {
@@ -180,7 +188,7 @@ export class Session {
     } else if (!['idle', 'guest', 'paused'].includes(stage)) return
     if (!navigator.onLine) return this.problem('offline')
     if (!guest) {
-      if (status && !status.authorized) return this.set({ issue: 'auth' })
+      if (!this.ticket && status && !status.authorized) return this.set({ issue: 'auth' })
       if (status && !status.configured) { void this.status(); return this.set({ issue: 'key' }) }
     }
     this.continuing = resume
@@ -223,7 +231,7 @@ export class Session {
   private connect(mode: Mode) {
     this.disconnect()
     if (mode !== 'pocket' && (!this.engine || !this.state.status)) return this.problem('offline')
-    if (!this.ticket && !window.RTCPeerConnection) return this.problem('audio')
+    if (!this.ticket && this.state.role !== 'guest' && !window.RTCPeerConnection) return this.problem('audio')
     this.set({ stage: mode === 'pocket' ? 'pairing' : 'connecting' })
     const link: CloudLink = new CloudLink({ mode, pair: this.state.prefs.pair }, this.ticket, {
       event: msg => { if (this.cloud === link) this.event(msg) },
@@ -233,7 +241,7 @@ export class Session {
     })
     this.cloud = link
     if (mode === 'text') this.startLive()
-    else link.openRoom()
+    else link.openRoom(this.state.role)
   }
   unlock() { this.engine?.unlock() }
   private play(pcm: Int16Array) {
@@ -249,8 +257,8 @@ export class Session {
         this.set({ stage: 'invite', invite: msg })
         break
       case 'paired':
-        this.set({ stage: 'paired', invite: undefined, prefs: { ...prefs, pair: msg.pair } })
-        if (!guest && prefs.mode === 'pair') this.startLive()
+        this.set({ stage: 'paired', guest: msg.role === 'guest', invite: undefined, prefs: { ...prefs, pair: msg.pair } })
+        if (msg.role === 'host' && prefs.mode === 'pair') this.startLive()
         break
       case 'headphones':
         if (!guest && this.state.stage === 'paired') this.set({ stage: 'armed' })
@@ -363,8 +371,8 @@ export class Session {
     this.disconnect()
     this.continuing = false
     this.set({
-      stage: this.state.guest ? 'left' : 'idle', issue: undefined,
-      invite: undefined, input: 0, output: 0,
+      guest: !!this.ticket, stage: this.ticket ? 'left' : 'idle', issue: undefined,
+      invite: undefined, role: undefined, input: 0, output: 0,
     })
   }
 }

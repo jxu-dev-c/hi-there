@@ -112,3 +112,30 @@ test('a pocket ticket preserves the mode without granting microphone or paid ses
   assert.equal((await f.post('rtc', { ...input, config: create.config })).status, 401)
   assert.equal(f.calls.length, 0)
 })
+
+test('the pocket owner authorizes only the paired microphone until revocation', async () => {
+  const f = fixture()
+  const pocket = { mode: 'pocket', pair: ['zh','fr'] }
+  const create = { action: 'create', config: pocket, role: 'guest' }
+  const { ticket, grant } = await (await f.post('room', create, f.testOwner)).json()
+  assert.equal(grant.role, 'guest')
+  const join = await f.post('room', { action: 'join', ticket })
+  assert.equal(join.headers.has('set-cookie'), false)
+  const mic = (await join.json()).grant
+  assert.equal(mic.role, 'host')
+  const call = { ...input, id: mic.room, grant: mic, config: pocket }
+  const allow = { action: 'allow', grant }
+  assert.equal((await f.post('rtc', call)).status, 401)
+  assert.equal((await f.post('room', allow)).status, 403)
+  assert.equal((await f.post('room', allow, f.testOwner)).status, 204)
+  assert.equal((await f.post('rtc', { ...call, grant })).status, 401)
+  assert.equal((await f.post('rtc', { ...call, config })).status, 401)
+  assert.equal((await f.post('rtc', { ...call, id: randomUUID() })).status, 401)
+  assert.equal((await f.post('rtc', call)).status, 200)
+  assert.equal((await f.post('rtc', { ...call, action:'heartbeat' })).status, 204)
+  assert.equal((await f.post('room', { action:'revoke', grant }, f.testOwner)).status, 204)
+  assert.equal((await f.post('rtc', { ...call, action:'release' })).status, 204)
+  assert.equal((await f.post('rtc', call)).status, 401)
+  assert.equal(f.calls.length, 2)
+  assert.equal(f.store.size, 0)
+})

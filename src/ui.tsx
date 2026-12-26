@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import {
   AlertCircle, Check, ChevronDown, ChevronRight, Copy, Ear, Headphones, History, Link2,
-  LoaderCircle, Mic, MonitorSmartphone, ScanLine, Settings as Gear,
+  LoaderCircle, Mic, MonitorSmartphone, QrCode, ScanLine, Settings as Gear,
   Trash2, Volume2, VolumeX, X, MessageSquareText, Sun, CheckCheck, Share,
 } from 'lucide-react'
 import { codes, hostSide, languages, modes, sidelist } from '../shared/protocol'
@@ -59,18 +59,29 @@ export function Brand() {
 
 function PocketSetup(props: Props) {
   const { state, session } = props
-  const scan = state.stage === 'invite' || state.stage === 'pairing'
+  const scan = ['roles', 'invite', 'pairing'].includes(state.stage)
+  const { role } = state
   const paired = state.stage === 'paired'
   return <div className="home-body pocket-setup" aria-live="polite">
     {scan ? <div className="scan-step">
       <div className="step-copy">
         <span>口袋同传 · 1 / 2</span>
-        <h2>用另一台设备扫码</h2>
-        <p>扫码后，另一台设备就是你的口袋机。</p>
+        <h2>这台设备用来做什么？</h2>
+        <div role="group" className="device-roles" aria-label="本机角色">
+          <button className="tint-0" aria-label="口袋机" aria-pressed={role === 'guest'} onClick={() => session.pairPocket('guest')}>
+            <Headphones/><strong>口袋机</strong><small>连蓝牙耳机听</small>
+          </button>
+          <button className="tint-1" aria-label="收音机" aria-pressed={role === 'host'} onClick={() => session.pairPocket('host')}>
+            <Mic/><strong>收音机</strong><small>收音并外放</small>
+          </button>
+        </div>
       </div>
-      {state.invite ? <PairView {...props}/> : <div className="loading" role="status">
-        <LoaderCircle className="spinner" size={29}/>正在生成收听码…
-      </div>}
+      {role ? <>
+        <p className="scan-hint">用另一台设备扫码，作为{role === 'host' ? '口袋机' : '收音机'}</p>
+        {state.invite ? <PairView {...props}/> : <div className="loading" role="status">
+          <LoaderCircle className="spinner" size={29}/>正在生成配对码…
+        </div>}
+      </> : <div className="qr-prompt"><QrCode size={44}/>选好角色后，配对码会自动出现</div>}
     </div> : <>
       <Hero mode="pocket" pair={state.prefs.pair}/>
       <div className="step-copy">
@@ -81,13 +92,13 @@ function PocketSetup(props: Props) {
         </> : <>
           <span>口袋同传</span>
           <h2>你需要两台设备</h2>
-          <p>这台放在两人中间，收音并外放给对方。<br/>另一台放进口袋，连上耳机听你的译文。</p>
+          <p>收音机放在两人中间，收音并外放给对方。<br/>口袋机连接蓝牙耳机，播放给你的译文。</p>
         </>}
       </div>
     </>}
     <div className="step-actions">
       {scan || paired ? <button className="text-button" onClick={() => session.end()}>取消配对</button> : <>
-        <button className="primary" onClick={() => session.pairPocket()}>我有两台设备<ChevronRight size={20}/></button>
+        <button className="primary" onClick={() => session.chooseDevice()}>我有两台设备<ChevronRight size={20}/></button>
         <button className="text-button" onClick={() => session.configure({ mode: 'text' })}>只有一台，改用字幕</button>
       </>}
     </div>
@@ -110,7 +121,7 @@ export function Home(props: Props) {
       <h1><Brand/><span className="sr">双人实时同声传译</span></h1>
       <IconButton label="设置" onClick={() => show('settings')}><Gear size={24}/></IconButton>
     </header>
-    {mode === 'pocket' && ['idle', 'pairing', 'invite', 'paired'].includes(state.stage) ? <PocketSetup {...props}/> :
+    {mode === 'pocket' && ['idle', 'roles', 'pairing', 'invite', 'paired'].includes(state.stage) ? <PocketSetup {...props}/> :
     <div className="home-body">
       <Hero mode={mode} pair={pair}/>
       <div className="setup">
@@ -149,7 +160,7 @@ function Toggle({ on, label, icon, change }: { on: boolean, label: string, icon:
 function JoinFromLink() {
   const [invalid, setInvalid] = useState(false)
   return <details className="join-link">
-    <summary><Link2 size={18}/>用收听链接加入</summary>
+    <summary><Link2 size={18}/>用配对链接加入</summary>
     <form onSubmit={event => {
       event.preventDefault()
       const value = String(new FormData(event.currentTarget).get('link'))
@@ -166,10 +177,10 @@ function JoinFromLink() {
       } catch { /* Show the same hint for malformed and unrelated links. */ }
       setInvalid(true)
     }}>
-      <input name="link" aria-label="收听链接" placeholder="粘贴主机的收听链接" autoComplete="off" required/>
+      <input name="link" aria-label="配对链接" placeholder="粘贴另一台设备的链接" autoComplete="off" required/>
       <button className="text-button">加入</button>
     </form>
-    {invalid && <p className="fine" role="alert">请粘贴来自本站的临时收听链接。</p>}
+    {invalid && <p className="fine" role="alert">请粘贴来自本站的临时配对链接。</p>}
   </details>
 }
 
@@ -178,7 +189,7 @@ export function Settings({ session, state, show }: Props) {
   const local = hostSide(mode)
   const [before, setBefore] = useState(0.85)
   return <>
-    {['idle', 'pairing', 'invite', 'paired', 'armed'].includes(state.stage) && <>
+    {['idle', 'roles', 'pairing', 'invite', 'paired', 'armed'].includes(state.stage) && <>
       <h3>收听方式</h3>
       <div className="rows modes" role="group" aria-label="收听方式">
         {modes.map(key => {
@@ -190,8 +201,8 @@ export function Settings({ session, state, show }: Props) {
           </button>
         })}
       </div>
-      {state.stage === 'idle' ? <JoinFromLink/> :
-        <button className="text-button danger" onClick={() => { session.end(); show(null) }}>断开口袋机</button>}
+      {state.stage === 'idle' ? <JoinFromLink/> : state.stage !== 'roles' &&
+        <button className="text-button danger" onClick={() => { session.end(); show(null) }}>{state.stage === 'paired' || state.stage === 'armed' ? '断开口袋机' : '取消配对'}</button>}
     </>}
     {mode !== 'text' && <>
       <h3>译音音量</h3>
@@ -230,15 +241,15 @@ export function Help({ mode }: { mode: Mode }) {
       <h3>3　使用主手机收音</h3><p>主手机放在两人中间。翻译分别发送到各自的手机，另一台手机不采集声音。</p>
     </>}
     {mode === 'pocket' && <>
-      <h3>1　用口袋机扫码</h3><p>准备两台能联网的设备。用另一台设备扫主机上的码，或在已安装的应用内打开「设置 → 用收听链接加入」。</p>
+      <h3>1　选择本机角色</h3><p>选口袋机或收音机，另一台设备扫码后自动担任另一角色。可用相机扫码，或在已安装的应用内打开「设置 → 用配对链接加入」。</p>
       <h3>2　在口袋机上试音</h3><p>连接耳机，确认提示音只从耳机传出。系统可能在蓝牙断开后改为外放，摘下耳机前请先暂停。</p>
-      <h3>3　在主机上选择语言</h3><p>I speak 是你在耳机里听的语言，You speak 是本机外放给对方的语言。点 Start，把主机放在两人中间。</p>
+      <h3>3　在收音机上选择语言</h3><p>I speak 是你在耳机里听的语言，You speak 是本机外放给对方的语言。点 Start，把收音机放在两人中间。</p>
     </>}
     {mode === 'text' && <>
       <h3>1　两人面对面坐好</h3><p>把手机放在桌面中央，手机底部朝向自己。为两人分别选择能看懂的语言。</p>
       <h3>2　看向自己的半屏</h3><p>对方的字幕默认倒转。需要并排查看时，点击翻转按钮。此模式只显示字幕，不播放声音。</p>
     </>}
-    <h3>保持主机在前台</h3><p>直接说话即可，无需按住按钮。一次只说一种语言，尽量避免两个人同时说话。锁屏或离开页面会暂停同传。</p>
+    <h3>保持{mode === 'pocket' ? '收音机' : '主机'}在前台</h3><p>直接说话即可，无需按住按钮。一次只说一种语言，尽量避免两个人同时说话。锁屏或离开页面会暂停同传。</p>
   </div>
 }
 
@@ -291,18 +302,19 @@ export function HistoryView({ state, session }: Props) {
 
 export function PairView({ state }: Props) {
   const [copied, setCopied] = useState(false)
+  const linkLabel = state.prefs.mode === 'pocket' ? '配对链接' : '收听链接'
   const invite = state.invite
   if (!invite) return null
   return <div className="invite">
       {state.prefs.mode === 'pair' && <p className="intro">两人各戴自己的耳机，请对方扫码加入。</p>}
-      <img src={invite.qr} alt="另一台手机的单次收听二维码"/>
+      <img src={invite.qr} alt={state.prefs.mode === 'pocket' ? '另一台设备的单次配对二维码' : '另一台手机的单次收听二维码'}/>
       <p className="fine">仅限一人 · 3 分钟内有效</p>
       <button className="text-button" onClick={async () => {
         try {
           if (navigator.share) await navigator.share({ title: 'Hi There', url: invite.url })
           else { await navigator.clipboard.writeText(invite.url); setCopied(true) }
         } catch { /* Native share was cancelled. */ }
-      }}><Share size={17}/>{copied ? '已复制' : typeof navigator.share === "function" ? '分享收听链接' : '复制收听链接'}</button>
+      }}><Share size={17}/>{copied ? '已复制' : (typeof navigator.share === 'function' ? '分享' : '复制') + linkLabel}</button>
   </div>
 }
 

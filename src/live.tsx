@@ -129,11 +129,12 @@ function PocketGuest({ session, state }: Pick<Props, 'session' | 'state'>) {
       </> : stage === 'tested' ? <>
         <h2>声音只从耳机传出吗？</h2>
         <p>蓝牙断开时系统可能切到外放。请在摘下耳机前暂停同传。</p>
-        <button className="primary" onClick={() => session.confirmHeadphones()}>我在耳机里听到了</button>
+        <button className="primary" onClick={() => void session.confirmHeadphones()}>我在耳机里听到了</button>
         <button className="text-button" onClick={() => void session.testHeadphones()}>再听一次</button>
       </> : stage === 'armed' ? <>
-        <h2>口袋机已就绪</h2>
-        <p>请在主机上选择语言，点 Start。开始收听后可锁屏，若声音中断请保持亮屏。</p>
+        <h2>搞定！可以熄屏了</h2>
+        <p>保持蓝牙耳机连接，把这台设备放进口袋。<br/>在收音机上选语言，点 Start 即可。</p>
+        <p className="fine">若锁屏后声音中断，请保持亮屏。</p>
       </> : <h2>正在连接…</h2>}
       {stage !== 'left' && <button className="text-button muted" onClick={() => session.end()}>离开</button>}
     </div>

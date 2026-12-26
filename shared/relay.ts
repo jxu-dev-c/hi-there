@@ -1,8 +1,8 @@
-import type { Mode, Pair } from './protocol.js'
+import type { DeviceRole, Mode, Pair } from './protocol.js'
 
 export interface Grant {
   room: string
-  role: 'host' | 'guest'
+  role: DeviceRole
   proof: string
 }
 export type Access = { grant: Grant, mode: Mode, pair: Pair, ticket?: string }

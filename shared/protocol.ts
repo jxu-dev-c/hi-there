@@ -23,6 +23,7 @@ export const RATE = 24_000
 export const FRAME_SAMPLES = 960 // 40 ms, mono, little-endian PCM16
 export const modes = ['pair', 'pocket', 'text'] as const
 export type Mode = typeof modes[number]
+export type DeviceRole = 'host' | 'guest'
 export type Side = 0 | 1
 // Language order is always [me, them], regardless of which device plays it.
 export const listenerSide = (mode: Mode): Side => mode === 'pocket' ? 0 : 1
@@ -41,7 +42,7 @@ export type Problem = 'key' | 'quota' | 'limit' | 'offline' | 'unavailable' | 's
   | 'hidden' | 'interrupted' | 'auth'
 export type Update =
   | { type: 'invite', url: string, qr: string }
-  | { type: 'paired', pair: Pair }
+  | { type: 'paired', pair: Pair, role: DeviceRole }
   | { type: 'ready', pair: Pair }
   | { type: 'headphones' | 'paused' | 'connecting' | 'ended' }
   | { type: 'caption', side: Side, delta: string, start: number, end: number }
