@@ -307,7 +307,9 @@ export class Session {
         if (this.cloud === link && this.state.guest && this.engine?.canPlay) this.engine.bus?.standby()
       },
       play: frame => {
-        if (this.cloud === link && this.active) this.play(new Int16Array(frame))
+        if (this.cloud !== link || !this.active) return false
+        this.play(new Int16Array(frame))
+        return this.state.prefs.volume > 0
       },
     })
     this.cloud = link
