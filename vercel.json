@@ -17,7 +17,7 @@
   },
   "rewrites": [
     {
-      "source": "/api/:action(status|pair|rtc|room)",
+      "source": "/api/:action(status|login|callback|logout|rtc|room)",
       "destination": "/api/bridge?op=:action"
     }
   ],

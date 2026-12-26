@@ -1,12 +1,13 @@
-import { FRAME_SAMPLES, sidelist } from '../shared/protocol'
-import type { Config, Problem, Side, Update } from '../shared/protocol'
+import { FRAME_SAMPLES, listenerSide, sidelist, validConfig } from '../shared/protocol'
+import type { Config, DeviceRole, Problem, Side, Update } from '../shared/protocol'
 import type { AudioEngine } from './audio'
-import type { Access } from '../shared/relay'
+import type { Access, Grant } from '../shared/relay'
 import { ListenerRelay } from './relay'
 
 type Hooks = {
   event: (event: Update) => void
   play: (frame: ArrayBuffer) => void
+  silence: () => void
 }
 type Peer = { pc: RTCPeerConnection, data: RTCDataChannel, mic: MediaStreamTrack, ready: boolean }
 
@@ -17,7 +18,7 @@ async function request(route: 'rtc' | 'room', body: object, signal?: AbortSignal
   const res = await fetch('/api/' + route, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin', cache: 'no-store', body: JSON.stringify(body), signal,
-    keepalive: 'action' in body && body.action === 'release',
+    keepalive: 'action' in body && ['release', 'finish', 'disconnect'].includes(String(body.action)),
   })
   if (res.status === 204) return
   const obj = await res.json()
@@ -46,6 +47,8 @@ async function localDescription(pc: RTCPeerConnection) {
 // Two direct OpenAI peers carry the conversation independently of Vercel's
 // request duration. Only guest output needs a separate, rotating delivery link.
 export class CloudLink {
+  private grant?: Grant
+  private confirmed = false
   private streams: Peer[] = []
   private relay?: ListenerRelay
   private gone = false
@@ -55,16 +58,15 @@ export class CloudLink {
   private pairingTimeout?: number
   private heartbeat?: number
   private silence?: number
-  private leaseId = crypto.randomUUID()
+  private leaseId: string = crypto.randomUUID()
   private leaseClosed: Promise<unknown> = Promise.resolve()
   private prepared = false
   private running = false
 
   constructor(private config: Config, private ticket: string | null, private hooks: Hooks) {}
-  open(engine: AudioEngine) {
-    if (this.config.mode !== 'pair') return this.start(engine)
+  openRoom(role: DeviceRole = 'host') {
     this.pairingTimeout = window.setTimeout(() => this.fail('pairing'), this.ticket ? 26_000 : 183_000)
-    void this.pair().catch(e => this.fail(e instanceof ConnectionIssue ? e.code : 'missingPeer'))
+    void this.pair(role).catch(e => this.fail(e instanceof ConnectionIssue ? e.code : 'missingPeer'))
   }
 
   private fail(code: Problem) {
@@ -77,7 +79,7 @@ export class CloudLink {
   private listenerData(data: ArrayBuffer | string) {
     if (this.gone) return
     if (data instanceof ArrayBuffer) {
-      if (this.ticket && this.running && data.byteLength === FRAME_SAMPLES * 2) this.hooks.play(data)
+      if (this.grant?.role === 'guest' && this.running && data.byteLength === FRAME_SAMPLES * 2) this.hooks.play(data)
       return
     }
     let event: Update
@@ -87,32 +89,95 @@ export class CloudLink {
       this.hooks.event(event)
       return
     }
-    if (!this.ticket) return
-    if (event.type === 'ready') this.running = true
-    if (['ready', 'connecting'].includes(event.type)
-      || (event.type === 'caption' && event.side === 1 && typeof event.delta === 'string')) this.hooks.event(event)
+    const { mode } = this.config
+    if (this.grant?.role === 'guest' && event.type === 'standby') {
+      this.stopStreams()
+      this.hooks.event(event)
+      return
+    }
+    if (mode === 'pocket') {
+      if (this.grant?.role === 'guest' && event.type === 'check') {
+        if (this.running) {
+          this.stopStreams()
+          this.hooks.event({ type: 'standby' })
+        }
+        this.peerEvent({ type: this.confirmed ? 'headphones' : 'recheck' })
+        return
+      }
+      if (this.grant?.role === 'host' && event.type === 'recheck') {
+        this.stopStreams()
+        this.hooks.event(event)
+        return
+      }
+    }
+    if (this.grant?.role !== 'guest') {
+      if (mode === 'pocket' && event.type === 'headphones') {
+        if (this.running) this.peerEvent({ type: 'ready', pair: this.config.pair })
+        else this.hooks.event(event)
+      }
+      return
+    }
+    if (event.type === 'ready') {
+      if (this.running || (mode === 'pocket' && !this.confirmed)) return
+      // A pocket invitation is issued before the final language selection.
+      const pair = event.pair
+      if (!validConfig({ mode, pair })) return this.fail('invalid')
+      this.running = true
+      this.hooks.event({ type: 'ready', pair })
+    } else if (event.type === 'connecting'
+      || (event.type === 'caption' && event.side === listenerSide(mode) && typeof event.delta === 'string')) this.hooks.event(event)
   }
 
-  private async pair() {
-    const body = this.ticket ? { action: 'join', ticket: this.ticket } : { action: 'create', config: this.config }
-    const { grant, pair, ticket } = await request('room', body, this.join.signal) as Access
+  private async pair(role: DeviceRole) {
+    const body = this.ticket ? { action: 'join', ticket: this.ticket } : { action: 'create', config: this.config, role }
+    const invite = await request('room', body, this.join.signal) as Access
     if (this.gone) return
+    const { mode, pair, ticket } = invite
+    if (mode !== this.config.mode) return this.fail('pairing')
+    if (ticket) {
+      const url = location.origin + '/#listen=' + ticket + '&lang=' + pair[listenerSide(mode)]
+        + (mode === 'pocket' ? '&mode=pocket' : '')
+      const { default: QRCode } = await import('qrcode')
+      const qr = await QRCode.toDataURL(url, { width: 480, margin: 3 })
+      if (this.gone) return
+      this.hooks.event({ type: 'invite', url, qr })
+    }
+    this.attach(invite)
+  }
+
+  get pairing(): Access | undefined {
+    if (!this.grant || this.config.mode !== 'pocket') return
+    return { ...this.config, grant: this.grant }
+  }
+
+  attach({ grant, pair, mode }: Access) {
+    this.grant = grant
+    if (grant.role === 'host') this.leaseId = grant.room
+    this.config.pair = pair
     this.relay = new ListenerRelay(grant, {
       paired: () => {
         clearTimeout(this.pairingTimeout)
-        this.hooks.event({ type: 'paired', pair })
+        this.hooks.event({ type: 'paired', pair: this.config.pair, role: grant.role })
+        if (mode === 'pocket') {
+          if (grant.role === 'host') this.peerEvent({ type: 'check' })
+          else this.peerEvent({ type: this.confirmed ? 'headphones' : 'recheck' })
+        }
+      },
+      away: mode === 'pocket' || grant.role === 'host' ? () => {
+        this.stopStreams()
+        this.hooks.event({ type: 'away' })
+      } : undefined,
+      silence: () => {
+        if (this.gone) return
+        this.hooks.silence()
       },
       data: payload => this.listenerData(payload),
       fail: code => {
-        if (this.ticket && code === 'missingPeer') this.hooks.event({ type: 'ended' })
+        if (code === 'pairing') this.close(false)
+        if (code === 'pairing' || ((mode === 'pocket' || grant.role === 'guest') && code === 'missingPeer')) this.hooks.event({ type: 'ended' })
         else this.fail(code)
       },
     })
-    if (this.ticket) return
-    const url = location.origin + '/#listen=' + ticket + '&lang=' + pair[1]
-    const { default: QRCode } = await import('qrcode')
-    const qr = await QRCode.toDataURL(url, { width: 480, margin: 3 })
-    if (!this.gone) this.hooks.event({ type: 'invite', url, qr })
   }
 
   private silenceGuard() {
@@ -131,7 +196,7 @@ export class CloudLink {
       if (signal.aborted || this.config.mode === 'text' || track.kind !== 'audio') return
       engine.receive(track, frame => {
         if (!this.running || signal.aborted) return
-        if (side === 1) this.relay?.send(frame)
+        if (side === listenerSide(this.config.mode)) this.relay?.send(frame)
         else this.hooks.play(frame)
       })
     }
@@ -158,8 +223,9 @@ export class CloudLink {
         this.running = true
         for (const stream of this.streams) stream.mic.enabled = true
         this.silenceGuard()
-        this.peerEvent({ type: 'ready' })
-        this.hooks.event({ type: 'ready' })
+        const ready = { type: 'ready', pair: this.config.pair } as const
+        this.peerEvent(ready)
+        this.hooks.event(ready)
         return
       }
       if (!this.running || typeof msg.delta !== 'string') return
@@ -170,31 +236,62 @@ export class CloudLink {
       if (msg.type === 'session.output_transcript.delta') {
         this.silenceGuard()
         const event: Update = { type: 'caption', side, ...line }
-        if (this.config.mode === 'pair' && side === 1) this.peerEvent(event)
+        if (this.config.mode !== 'text' && side === listenerSide(this.config.mode)) this.peerEvent(event)
         else this.hooks.event(event)
       }
     }
     return pc
   }
 
-  async start(engine: AudioEngine) {
-    if (this.gone || this.ticket || this.run) return
-    if (this.config.mode === 'pair' && !this.relay) return this.fail('missingPeer')
+  get headphonesReady() { return this.confirmed }
+
+  keepPlaying() { this.relay?.keepPlaying() }
+
+  confirmHeadphones() {
+    this.confirmed = true
+    this.peerEvent({ type: 'headphones' })
+  }
+
+  recheck() {
+    this.stopStreams()
+    this.confirmed = false
+    this.peerEvent({ type: 'recheck' })
+  }
+
+  standby() {
+    this.stopStreams()
+    this.peerEvent({ type: 'standby' })
+  }
+
+  finish() {
+    if (this.grant?.role === 'guest') this.recheck()
+    else this.standby()
+    const finish = request('room', { action: 'finish', grant: this.grant })
+    this.leaseClosed = Promise.all([this.leaseClosed, finish]).catch(() => this.fail('offline'))
+  }
+
+  private get callAccess() {
+    return { id: this.leaseId, grant: this.grant }
+  }
+
+  async start(engine: AudioEngine, pair: Config['pair']) {
+    if (this.gone || this.grant?.role === 'guest' || this.run) return
+    if (this.config.mode !== 'text' && !this.relay) return this.fail('missingPeer')
+    this.config.pair = pair
     const { signal } = this.run = new AbortController()
     this.hooks.event({ type: 'connecting' })
     this.peerEvent({ type: 'connecting' })
     this.startTimeout = window.setTimeout(() => this.fail('slow'), 23_000)
-    const id = this.leaseId
     try {
       const peers = sidelist.map(side => this.livePeer(side, engine, signal))
       const offers = await Promise.all(peers.map(pc => localDescription(pc)))
       await this.leaseClosed
       if (signal.aborted) return
       this.prepared = true
-      const { answers } = await request('rtc', { action: 'start', id, config: this.config, offers }, signal)
+      const { answers } = await request('rtc', { action: 'start', ...this.callAccess, config: this.config, offers }, signal)
       if (signal.aborted) return
       this.heartbeat = window.setInterval(() => {
-        void request('rtc', { action: 'heartbeat', id }, signal).catch(e => {
+        void request('rtc', { action: 'heartbeat', ...this.callAccess }, signal).catch(e => {
           if (!signal.aborted) this.fail(e instanceof ConnectionIssue ? e.code : 'offline')
         })
       }, 16_000)
@@ -220,19 +317,22 @@ export class CloudLink {
     this.streams = []
     if (this.prepared) {
       this.prepared = false
-      this.leaseClosed = request('rtc', { action: 'release', id: this.leaseId }, AbortSignal.timeout(3000)).catch(() => {})
+      this.leaseClosed = request('rtc', { action: 'release', ...this.callAccess }, AbortSignal.timeout(3000)).catch(() => {})
     }
   }
   pause() {
     this.peerEvent({ type: 'paused' })
     this.stopStreams()
   }
-  close() {
+  close(leave = true) {
     if (this.gone) return
     this.gone = true
     this.stopStreams()
     clearTimeout(this.pairingTimeout)
+    if (leave && this.grant) {
+      void request('room', { action: 'disconnect', grant: this.grant }).catch(() => {})
+    }
     this.join.abort()
-    this.relay?.close()
+    this.relay?.close(leave)
   }
 }

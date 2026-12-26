@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpDown, Headphones, History, LoaderCircle, Pause, Play, Settings, Square, X, Volume2, VolumeX, ArrowDown } from 'lucide-react'
-import { languages } from '../shared/protocol'
+import { hostSide, languages, listenerSide } from '../shared/protocol'
 import type { Language, Side } from '../shared/protocol'
 import { Brand, IconButton, sideLabel } from './ui'
 import type { Props, Snapshot } from './ui'
 import { SoundBars } from './art'
+import { issueText } from './messages'
 import { listener } from './listener'
 import { duration } from './conversation'
 
@@ -40,7 +41,7 @@ function Viewport({ state, side, flipped = false }: { state: Snapshot, side: Sid
   return <section className={'viewport tint-' + side + (flipped ? ' flipped' : '')} aria-label={languages[code].local}>
     <div className="view-heading">
       <div>{sound && (prefs.volume ? <Volume2 size={17}/> : <VolumeX size={17}/>)}
-        {!guest && <span>{sideLabel(prefs.mode, side)} · </span>}<span lang={languages[code].tag}>{languages[code].local}</span>
+        {(!guest || prefs.mode === 'pocket') && <span>{sideLabel(prefs.mode, side)} · </span>}<span lang={languages[code].tag}>{languages[code].local}</span>
       </div>
       {sound && <SoundBars level={output} />}
     </div>
@@ -56,7 +57,7 @@ function Viewport({ state, side, flipped = false }: { state: Snapshot, side: Sid
 function CallActions({ session, state }: Pick<Props, 'session' | 'state'>) {
   const { guest, prefs, stage } = state
   const active = stage === 'live'
-  const language = prefs.pair[guest ? 1 : 0]
+  const language = prefs.pair[guest ? listenerSide(prefs.mode) : 0]
   const copy = listener(language)
   const [end, resume] = actions[language]
   return (
@@ -67,7 +68,7 @@ function CallActions({ session, state }: Pick<Props, 'session' | 'state'>) {
       }}>{active ? <><Pause fill="currentColor" size={18}/>{copy.pause}</> : <><Play size={19} fill="currentColor"/>{resume}</>}</button>
         : active ? <button className="secondary" onClick={() => session.pause()}><Pause size={18}/>{copy.pause}</button> :
           <span className="muted">{copy.waiting}</span>}
-      <button className="stop" onClick={() => session.end()}><Square size={15} fill="currentColor"/>{guest ? copy.leave : end}</button>
+      <button className="stop" onClick={() => session.finish()}><Square size={15} fill="currentColor"/>{guest ? copy.leave : end}</button>
     </div>
   )
 }
@@ -81,11 +82,11 @@ const actions: Record<Language, [end: string, resume: string]> = {
 export function Live({ session, state, show }: Props) {
   const { prefs, guest, stage, seconds } = state
   const active = stage === 'live'
-  const language = prefs.pair[guest ? 1 : 0]
+  const language = prefs.pair[guest ? listenerSide(prefs.mode) : 0]
   const copy = listener(language)
-  const single = prefs.mode === 'pair'
+  const single = prefs.mode !== 'text'
   const [face, setFace] = useState(true)
-  return <main lang={guest ? languages[prefs.pair[1]].tag : 'zh-Hans'} className={'live' + (active ? '' : ' paused')}>
+  return <main lang={guest ? languages[language].tag : 'zh-Hans'} className={'live' + (active ? '' : ' paused')}>
     <header className="live-bar">
       <div className="status" lang={languages[language].tag}><i/>{active ? copy.live : copy.paused}<time>{duration(seconds)}</time></div>
       <div className="tools">
@@ -97,19 +98,54 @@ export function Live({ session, state, show }: Props) {
       </div>
     </header>
     <div className={'views' + (single ? ' single' : '')}>
-      {single ? <Viewport state={state} side={guest ? 1 : 0}/> : <>
+      {single ? <Viewport state={state} side={guest ? listenerSide(prefs.mode) : hostSide(prefs.mode)}/> : <>
         <Viewport state={state} side={1} flipped={face}/>
         <div className="divider"><SoundBars level={state.input}/></div>
         <Viewport state={state} side={0}/>
       </>}
     </div>
     {guest && <GuestSound state={state} session={session}/>}
-    {single && <p className="solo-status">{guest ? copy.mutedMic : '对方已连接 · 使用这台手机收音'}</p>}
+    {single && <p className="solo-status">{guest ? copy.mutedMic : prefs.mode === 'pocket' ? '口袋机已连接 · 本机收音并外放' : '对方已连接 · 使用这台手机收音'}</p>}
     <CallActions session={session} state={state}/>
   </main>
 }
 
+function PocketGuest({ session, state }: Pick<Props, 'session' | 'state'>) {
+  const { stage, issue } = state
+  return <main className="guest-screen">
+    <header className="topbar"><Brand/></header>
+    <div className="guest-center" aria-live="polite">
+      <div className="round-symbol"><Headphones size={38}/></div>
+      {stage === 'waiting' ? <>
+        <h2>已配对，等待收音机</h2>
+        <p>在收音机上打开同一站点，连接会自动恢复。</p>
+      </> : stage === 'left' ? <>
+        <h2>{issue ? issueText[issue][0] : '收听已结束'}</h2>
+        <p>{issue ? issueText[issue][1] : '如需再次收听，请重新扫描主机上的二维码。'}</p>
+        <button className="text-button" onClick={() => location.reload()}>返回首页</button>
+      </> : stage === 'paired' || stage === 'testing' ? <>
+        <h2>{issue ? issueText[issue][0] : '把耳机连到这台设备'}</h2>
+        <p>{issue ? '配对已保留。请检查耳机连接，再试一次。' : '这里是你的口袋机。戴好耳机后，轻点下方按钮播放提示音。'}</p>
+        <button className="primary" disabled={stage === 'testing'} onClick={() => void session.testHeadphones()}>
+          <Volume2 size={21}/>{stage === 'testing' ? '正在试音…' : '播放提示音'}
+        </button>
+      </> : stage === 'tested' ? <>
+        <h2>声音只从耳机传出吗？</h2>
+        <p>蓝牙断开时系统可能切到外放。请在摘下耳机前暂停同传。</p>
+        <button className="primary" onClick={() => void session.confirmHeadphones()}>我在耳机里听到了</button>
+        <button className="text-button" onClick={() => void session.testHeadphones()}>再听一次</button>
+      </> : stage === 'armed' ? <>
+        <h2>搞定！可以熄屏了</h2>
+        <p>保持蓝牙耳机连接，把这台设备放进口袋。<br/>在收音机上选语言，点 Start 即可。</p>
+        <p className="fine">{state.quick ? '已结束，2 分钟内可直接再开始。' : '待机保持连接，不开麦、不计费。'}</p>
+      </> : <h2>正在连接…</h2>}
+      {stage !== 'left' && <button className="text-button muted" onClick={() => session.end()}>解除配对</button>}
+    </div>
+  </main>
+}
+
 export function Guest({ session, state }: Props) {
+  if (state.prefs.mode === 'pocket') return <PocketGuest state={state} session={session}/>
   const { stage, prefs } = state
   const language = prefs.pair[1]
   const copy = listener(language)

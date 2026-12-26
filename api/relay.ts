@@ -7,7 +7,7 @@ export default {
     const secret = process.env.HI_THERE_SECRET
     if (!secret || request.headers.get('origin') !== new URL(request.url).origin) return new Response(null, { status: 403 })
     if (request.headers.get('upgrade')?.toLowerCase() !== 'websocket') return new Response(null, { status: 426 })
-    const cache = getCache({ namespace: 'hi-there-relay' })
+    const cache = getCache({ namespace: 'hi-there-v1' })
     return upgradeWebSocket(socket => attach(socket, secret, cache), { maxPayload: 8192 })
   },
 }

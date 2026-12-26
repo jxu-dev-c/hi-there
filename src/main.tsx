@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ErrorView, Help, HistoryView, Home, PairView, Settings, Sheet } from './ui'
+import { ErrorView, Help, HistoryView, Home, Login, PairView, Settings, Sheet } from './ui'
 import type { View } from './ui'
 import { Guest, Live, Loading } from './live'
 import { Session } from './session'
@@ -12,18 +12,19 @@ function App() {
   const state = useSyncExternalStore(session.subscribe, session.get)
   const [view, show] = useState<View>(null)
   useEffect(() => session.mount(), [])
-  useEffect(() => { if (state.issue) show(null) }, [state.issue])
+  useEffect(() => { if (state.issue || !state.status?.authorized) show(null) }, [state.issue, state.status?.authorized])
   const props = { state, session, show }
   const { stage, prefs, guest } = state
   const close = () => show(null)
   const cancel = () => { close(); session.cancel() }
   const loading = stage === 'opening' || stage === 'connecting'
   const active = stage === 'live' || stage === 'paused'
+  if (!guest && !state.status?.authorized && stage === 'idle') return <Login {...props}/>
   return <>
     {active ? <Live {...props}/> : guest ? <Guest {...props}/> : <Home {...props}/>}
     {loading && !guest ? <Sheet title="准备同传"  close={cancel} compact><Loading {...props}/></Sheet>
       : state.issue && !guest ? <ErrorView {...props}/>
-      : stage === 'invite' && !guest ? <Sheet title="扫码加入收听"  close={cancel}><PairView {...props}/></Sheet>
+      : stage === 'invite' && !guest && prefs.mode === 'pair' ? <Sheet title="扫码加入收听"  close={cancel}><PairView {...props}/></Sheet>
       : view === 'history' ? <Sheet title="对话记录" close={close}><HistoryView {...props}/></Sheet>
       : view === 'settings' ? <Sheet title="设置" close={close}><Settings {...props}/></Sheet>
       : view === 'help' ? <Sheet title={guest ? 'Hi There' : '使用指南'} close={close}><Help mode={prefs.mode}/></Sheet>

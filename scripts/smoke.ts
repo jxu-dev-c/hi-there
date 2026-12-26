@@ -1,11 +1,10 @@
 // Opt-in, billable test. The OS synthesizes both sides locally. No hardware microphone
 // is opened and the tested speaker graph is tapped and muted before the real output.
-import { existsSync, mkdtempSync, rmSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { webkit, chromium, type Page } from 'playwright'
-import { permits } from '../server/credentials'
 import { gateway } from '../server/gateway'
 import assert from 'node:assert/strict'
 
@@ -20,8 +19,8 @@ function synth(voice: string, rate: number, text: string) {
   return execFileSync('ffmpeg', ['-loglevel', 'error', '-i', file, '-ar', '24000', '-ac', '1', '-f', 's16le', '-'])
 }
 const silence = (ms: number) => Buffer.alloc(ms * 48)
-const app = remote ? { url: 'https://hi-there-ashy.vercel.app', close: async () => {} } : await gateway({ port: 0 })
-const browser = await (process.argv.includes('--chromium') ? chromium : webkit).launch()
+const app = remote ? { url: 'https://hi-there-ashy.vercel.app', close: async () => {} } : await gateway({ port: Number(process.env.PORT || 4317) })
+const browser = await (process.argv.includes('--chromium') ? chromium : webkit).launch({ headless: false })
 
 // Measure each browser's own final output without playing it on the computer.
 async function instrument(page: Page, input?: Buffer) {
@@ -90,14 +89,12 @@ try {
   const options = { isMobile: true, viewport: { width: 393, height: 852 }, hasTouch: true, serviceWorkers: 'block' as const }
   const host = await browser.newPage(options)
   const guest = await browser.newPage(options)
+  await host.goto(app.url)
+  console.log('Sign in with Google in the host window to run the paid test.')
+  await host.getByRole('button', { name:'Start', exact:true }).waitFor({ timeout: 180_000 })
   await instrument(host, input)
   await instrument(guest)
-  if (remote) {
-    const proof = permits(readFileSync('.local/cloud-issuer', 'utf-8')).access
-    const res = await host.request.post(app.url + '/api/pair', {headers: {origin: app.url},data:proof})
-    assert.equal(res.status(), 204)
-  }
-  await host.goto(app.url)
+  await host.reload()
   if (fr) await host.getByRole('combobox', {name:'They speak'}).selectOption('fr')
   await host.getByRole('button', { name:'Start', exact:true }).click()
   await host.locator('.invite img').waitFor()

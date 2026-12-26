@@ -1,8 +1,9 @@
 import { gateway } from '../server/gateway'
+import { fakeGoogle } from './google'
 
-// No API key or network access to OpenAI. Only the browser's OpenAI peer is mocked.
+// No API key or network access to OpenAI or Google.
 const app = await gateway({
-  port: 4475, key: 'synthetic-audio-only',
+  port: 4475, google: fakeGoogle(), key: 'synthetic-audio-only',
   upstream: async (_url, init) => {
     const { transport } = JSON.parse(String(init?.body))
     return Response.json({ transport })

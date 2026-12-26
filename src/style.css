@@ -388,3 +388,72 @@ html:has(dialog[open]) { overflow: hidden }
 }
 .live .unlock { margin: 10px auto 0; max-width: 490px }
 .guest-screen .text-button { width: auto; font-size: 16px }
+
+.sign-in { display: grid; gap: 16px; text-align: center }
+.sign-in h2 { font-size: 26px; letter-spacing: -.03em }
+.sign-in p { color: var(--muted); max-width: 22em; margin: auto; line-height: 1.65; text-wrap: pretty }
+.sign-in [role=alert] { color: var(--red) }
+.google {
+  display: flex; align-items: center; justify-content: center; margin-top: 8px;
+  color: #1f1f1f; background: white; border: 1px solid #747775; border-radius: 28px;
+  text-decoration: none; font-size: 16px; font-weight: 500;
+}
+
+/* Pocket setup uses the same two colors as the language menus. */
+.mode-pocket .phone-mini { max-width: 35% }
+.phone-wave > svg { width: 100%; height: 100%; stroke-width: 2.2 }
+.pocket-setup { text-align: center; padding-bottom: clamp(10px, 5svh, 60px) }
+.step-copy { position: relative; text-wrap: balance }
+.step-copy > span, .paired-note { color: var(--accent); font-size: 15px; font-weight: 600 }
+.step-copy h2 { font-size: clamp(24px, 6.8vw, 32px); letter-spacing: -.025em; margin: 8px 0 12px }
+.step-copy p { color: var(--muted); font-size: clamp(14px, 4vw, 17px); line-height: 1.75 }
+.step-actions { margin-top: clamp(24px, 5svh, 52px); width: 100% }
+.step-actions .primary { min-height: 62px; font-size: 19px; margin-bottom: 9px }
+.scan-step { width: 100%; margin: auto }
+.device-roles { display: flex; gap: 12px; margin: 20px 0 24px }
+.device-roles button {
+  flex: 1; display: grid; justify-items: center; gap: 3px; padding: 16px 4px; background: var(--surface);
+  border-radius: 21px; border: 2px solid transparent; box-shadow: var(--shadow); font-size: 17px;
+}
+.device-roles svg { color: var(--tint); margin-bottom: 4px }
+.device-roles small { color: var(--muted); font-weight: 450; font-size: 14px }
+.device-roles [aria-pressed=true] { background: var(--tint-bg); border-color: var(--tint) }
+.scan-hint { font-size: 16px; font-weight: 560 }
+.qr-prompt, .scan-step .loading { color: var(--muted); display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 16px; height: min(40svh, 345px); font-size: 15px; margin: 0 }
+.qr-prompt svg { color: var(--subtle); stroke-width: 1.4 }
+.scan-step img { width: min(72%, 31svh, 260px); min-width: 156px; margin-top: 8px }
+.pocket-setup:has(.scan-step) { padding-bottom: 0 }
+.scan-step + .step-actions { margin-top: 0 }
+@media (max-height: 710px) {
+  .device-roles { margin: 10px 0 12px }
+  .device-roles button { padding: 8px 4px; gap: 0; font-size: 16px; border-radius: 16px }
+  .device-roles small, .scan-hint { font-size: 13px }
+  .scan-step h2 { font-size: 22px; margin: 3px 0 }
+  .scan-step .fine, .scan-step .text-button { margin: 2px 0 0 }
+  .scan-step img { margin: 2px 0 0; width: min(30svh, 196px) }
+}
+.paired-note { display: flex; justify-content: center; align-items: center; gap: 6px; margin-bottom: 14px }
+.join-link { margin: 4px 12px 0 }
+.join-link summary, .join-link form { display: flex; align-items: center; gap: 8px; min-height: 44px }
+.join-link summary { color: var(--accent); font-size: 15px; cursor: pointer }
+.join-link summary::-webkit-details-marker { display: none }
+.join-link input { min-width: 0; flex: 1; border-radius: 12px; background: var(--surface); border: 1px solid var(--line); padding: 10px }
+@media (orientation: landscape) and (max-height: 600px) {
+  .pocket-setup { grid-template-rows: 1fr auto; padding-bottom: 0 }
+  .pocket-setup .art { grid-row: 1 / 3 }
+  .step-actions { margin: 4px 0 0; grid-column: 2 }
+  .step-actions .primary { min-height: 46px; margin: 0 }
+  .step-copy h2 { font-size: 22px; margin: 3px 0 }
+  .step-copy p { font-size: 14px; line-height: 1.45 }
+  .scan-step { display: contents }
+  .pocket-setup:has(.scan-step) { grid-template-rows: 1fr auto auto }
+  .scan-step .step-copy, .scan-hint { grid-column: 2 }
+  .scan-step .invite, .qr-prompt, .scan-step .loading { grid-area: 1 / 1 / 4 / 2; padding: 0 }
+  .device-roles { margin: 6px 0 }
+  .device-roles button { padding: 5px 1px }
+  .device-roles svg { width: 20px; height: 20px }
+  .scan-step img { min-width: 138px; margin: 0; width: min(48svh, 230px) }
+  .scan-step .fine, .scan-step .text-button { margin: 0 }
+  .paired-note { font-size: 14px; margin-bottom: 5px }
+}
