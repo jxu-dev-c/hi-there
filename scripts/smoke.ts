@@ -39,7 +39,7 @@ try {
     let startInput: () => void
     let mic: MediaStreamTrack | undefined
     let start = 0
-    const stats = { frames: 0, first: [-1, -1], voiced: [0, 0], peak: [0, 0], intervals: [[], []] as number[][], get closed() { return mic?.readyState === 'ended' } }
+    const stats = { first: [-1, -1], voiced: [0, 0], peak: [0, 0], intervals: [[], []] as number[][], get closed() { return mic?.readyState === 'ended' } }
     Object.assign(window, { smoke: stats })
     const connect = AudioNode.prototype.connect
     const observe = new MutationObserver(() => {
@@ -103,36 +103,7 @@ try {
     const res = await page.request.post(app.url + '/api/pair', {headers: {origin: app.url},data:proof})
     assert.equal(res.status(), 204)
   }
-  if (remote && process.argv.includes('--rtc-debug')) {
-    page.on('console', msg => {
-      if (msg.text().startsWith('RTC:')) console.log(msg.text().slice(0, 230))
-    })
-    await page.addInitScript(() => {
-      const Base = window.RTCPeerConnection
-      if (!Base) return console.log('RTC: unavailable')
-      for (const name of ['createOffer','setLocalDescription','setRemoteDescription','createDataChannel','addTrack'] as const) {
-        const fn = Base.prototype[name]
-        Object.defineProperty(Base.prototype, name, { value: function(this: RTCPeerConnection, ...args: unknown[]) {
-          console.log('RTC: ' + name)
-          try {
-            const result = Reflect.apply(fn, this, args)
-            if (result instanceof Promise) result.catch(e => console.log('RTC: ' + name, e.name, e.message))
-            if (name === 'createDataChannel') {
-              const dc = result as RTCDataChannel
-              dc.addEventListener('open', () => console.log('RTC: channel open'))
-              dc.addEventListener('message', e => { const m = JSON.parse(e.data); if (!m.type.includes('delta')) console.log('RTC: event',m.type,m.error?.code) })
-              dc.addEventListener('close', () => console.log('RTC: channel closed'))
-              this.addEventListener('iceconnectionstatechange', () => console.log('RTC: ICE',this.iceConnectionState))
-              this.addEventListener('connectionstatechange', () => console.log('RTC: connection',this.connectionState))
-            }
-            return result
-          } catch(e) { console.log('RTC: ' + name, (e as Error).message); throw e }
-        } })
-      }
-    })
-  }
   page.on('response', async r => {
-    if (r.url().includes('/api/') && process.argv.includes('--rtc-debug')) console.log('RTC: request',new URL(r.url()).pathname,r.status())
     if (r.url().includes('/api/') && !r.ok()) console.log('API response',new URL(r.url()).pathname,r.status(),(await r.json().catch(()=>({}))).code)
   })
   await page.goto(app.url)
@@ -173,7 +144,7 @@ try {
   } else {
     assert.match(captions[0] || '', /what time|when|how early/i)
     assert.doesNotMatch(captions[0] || '', /how much|fare|cost|price/i)
-    assert.match(captions[1] || '', /七点半|7[:：]30|7点半/)
+    assert.match(captions[1] || '', /(?:七|7)\s*[点點时時]\s*(?:半|30分?|三十分?)|7[:：]30/)
   }
   assert.ok(stats.closed)
   assert.ok(stats.voiced.every((n: number) => n > 20))
