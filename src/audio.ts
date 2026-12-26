@@ -1,6 +1,7 @@
 import workletUrl from './pcm-worklet.js?url'
 import { FRAME_SAMPLES, RATE } from '../shared/protocol'
 import type { Mode, Problem } from '../shared/protocol'
+import { inFront, maskGain, maskingNoise } from './immersion'
 
 export function rms(samples: Int16Array) {
   let energy = 0
@@ -17,6 +18,10 @@ export class OutputBus {
   private next = 0
   private readonly silence = new Int16Array(FRAME_SAMPLES)
   private sources = new Set<AudioBufferSourceNode>()
+  private front?: AudioNode
+  private spatial = false
+  private noise?: AudioBuffer
+  private masking?: { source: AudioBufferSourceNode, gain: GainNode }
 
   constructor(private context: BaseAudioContext, volume: number) {
     this.gain = context.createGain()
@@ -26,6 +31,37 @@ export class OutputBus {
 
   volume(value: number) {
     this.gain.gain.setTargetAtTime(value, this.context.currentTime, 0.012)
+  }
+
+  // Applies from the next frame, so queued speech plays out undisturbed.
+  spatialize(on: boolean) {
+    this.spatial = on
+    if (on) this.front ??= inFront(this.context, this.gain)
+  }
+
+  // Covers what leaks past the earphones. It shares the translation's volume,
+  // so muting also silences it and the balance between them stays the same.
+  mask(level: number) {
+    const { context } = this
+    const now = context.currentTime
+    if (!level) {
+      this.masking?.gain.gain.setTargetAtTime(0, now, 0.15)
+      this.masking?.source.stop(now + 1)
+      this.masking = undefined
+      return
+    }
+    if (!this.masking) {
+      const source = context.createBufferSource()
+      source.buffer = this.noise ??= maskingNoise(context)
+      source.loop = true
+      const gain = context.createGain()
+      gain.gain.value = 0
+      source.connect(gain).connect(this.gain)
+      source.onended = () => { source.disconnect(); gain.disconnect() }
+      source.start()
+      this.masking = { source, gain }
+    }
+    this.masking.gain.gain.setTargetAtTime(maskGain(level), now, 0.15)
   }
 
   standby() {
@@ -45,7 +81,7 @@ export class OutputBus {
     this.next = when + buffer.duration
     const source = context.createBufferSource()
     source.buffer = buffer
-    source.connect(this.gain)
+    source.connect(this.spatial ? this.front! : this.gain)
     this.sources.add(source)
     source.onended = () => { source.disconnect(); this.sources.delete(source) }
     source.start(when)

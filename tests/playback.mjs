@@ -27,5 +27,46 @@ for (const engine of [webkit, chromium]) {
     assert.equal(peaks[2], 0)
     assert.equal(peaks[3], 0)
     console.log(engine.name(), 'local volume, mute and pause passed')
+
+    const levels = await page.evaluate(async () => {
+      const db = (data, from, to) => {
+        let energy = 0
+        for (let i = from; i < to; i++) energy += data[i] ** 2
+        return 10 * Math.log10(energy / (to - from) + 1e-20)
+      }
+      // Two seconds. Speech-band tones play in the first, only the noise in the second.
+      async function render({ volume = 1, spatial = false, mask = 0, voice = true, stop = false }) {
+        const context = new OfflineAudioContext(2, 96000, 48000)
+        const bus = new AudioModule.OutputBus(context, volume)
+        bus.spatialize(spatial)
+        bus.mask(mask)
+        if (stop) bus.mask(0)
+        if (voice) bus.play(Int16Array.from({ length: 21600 }, (_, i) =>
+          [300, 700, 1100, 1900].reduce((sum, hz) => sum + 1600 * Math.sin(2 * Math.PI * hz * i / 24000), 0)))
+        const out = await context.startRendering()
+        const sides = [0, 1].map(side => out.getChannelData(side))
+        return {
+          voice: sides.map(x => db(x, 9600, 43200)), rest: sides.map(x => db(x, 72000, 96000)),
+          finite: sides.every(x => x.every(Number.isFinite)),
+          peak: Math.max(...sides.map(x => x.reduce((peak, n) => Math.max(peak, Math.abs(n)), 0))),
+        }
+      }
+      return {
+        plain: await render({}), front: await render({ spatial: true }),
+        quiet: await render({ mask: 0.5, voice: false }), loud: await render({ mask: 1, voice: false }),
+        muted: await render({ volume: 0, spatial: true, mask: 1 }), stopped: await render({ mask: 1, stop: true, voice: false }),
+      }
+    })
+    const { plain, front, quiet, loud, muted, stopped } = levels
+    for (const side of [0, 1]) {
+      assert.ok(Math.abs(front.voice[side] - plain.voice[side]) < 4, 'placing the voice keeps its volume')
+      assert.ok(Math.abs(quiet.rest[side] + 41) < 1.5)
+      assert.ok(Math.abs(loud.rest[side] + 26) < 1.5)
+    }
+    assert.ok(Math.abs(front.voice[0] - front.voice[1]) < 2.5, 'the voice stays centred')
+    assert.ok(front.finite && front.peak < 1)
+    assert.equal(muted.peak, 0)
+    assert.ok(stopped.rest[0] < -100)
+    console.log(engine.name(), 'spatial voice and masking noise passed', JSON.stringify({ plain: plain.voice, front: front.voice }))
   } finally { await browser.close() }
 }

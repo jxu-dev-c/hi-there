@@ -2,6 +2,8 @@ import { CloudLink } from './cloud'
 import { AudioEngine, AudioIssue, rms } from './audio'
 import { appendText, readPreferences } from './conversation'
 import type { Line, Preferences } from './conversation'
+import { readImmersion, saveImmersion } from './immersion'
+import type { Immersion } from './immersion'
 import type { Access } from '../shared/relay'
 import { validConfig } from '../shared/protocol'
 import type { DeviceRole, Mode, Pair, Problem, Update } from '../shared/protocol'
@@ -27,6 +29,7 @@ type Invite = Extract<Update, { type: 'invite' }>
 interface State {
   stage: Stage
   prefs: Preferences
+  immersion: Immersion
   status?: Status
   checking: boolean
   loginError?: string
@@ -57,6 +60,7 @@ export class Session {
   private run = 0
   private continuing = false
   private active = false
+  private previewing = false
   private lastMeter = 0
   private peak = 0
   private out = 0
@@ -78,7 +82,7 @@ export class Session {
       checking: true,
       loginError: login === 'denied' ? '这个账号没有主机权限，请换用已授权的 Google 账号。'
         : login ? '登录未完成，请重试。' : undefined,
-      prefs, guest: !!this.ticket || this.pocket?.grant.role === 'guest',
+      prefs, immersion: readImmersion(), guest: !!this.ticket || this.pocket?.grant.role === 'guest',
       stage: this.pocket ? 'waiting' : this.ticket ? 'guest' : 'idle',
       input: 0, output: 0, seconds: 0, linePair: prefs.pair, lines: [],
     }
@@ -123,6 +127,7 @@ export class Session {
     }
   }
   private onHide = (event: Event) => {
+    this.applyImmersion()
     if (this.pocket && event.type === 'pagehide') return this.suspendPocket()
     if (event.type !== 'pagehide' && (!document.hidden || this.state.guest)) return
     if (this.pocket && ['waiting','paired','armed'].includes(this.state.stage)) return
@@ -199,6 +204,25 @@ export class Session {
     if (patch.volume !== undefined) this.engine?.bus?.volume(prefs.volume)
     if (patch.awake !== undefined) this.keepAwake()
   }
+  immerse(patch: Partial<Immersion>) {
+    const immersion = { ...this.state.immersion, ...patch }
+    this.set({ immersion })
+    saveImmersion(immersion)
+    this.applyImmersion()
+  }
+  // Lets the listener adjust the noise before anyone speaks.
+  previewImmersion(previewing: boolean) {
+    this.previewing = previewing
+    this.applyImmersion()
+  }
+  private applyImmersion() {
+    const { guest, immersion: { on, mask } } = this.state
+    if (!guest) return
+    const bus = this.engine?.bus
+    bus?.spatialize(on)
+    // A paused or locked idle device must not keep covering the surroundings.
+    bus?.mask(on && (this.active || (this.previewing && !document.hidden)) ? mask : 0)
+  }
   dismiss() { this.set({ issue: undefined }) }
   clear() { this.set({ lines: [] }) }
 
@@ -237,6 +261,7 @@ export class Session {
         await engine.open('pocket', this.state.prefs.volume, true)
       }
       if (generation !== this.generation) return
+      this.applyImmersion()
       this.cloud?.keepPlaying()
       await engine.testTone()
       if (generation !== this.generation) return
@@ -379,6 +404,7 @@ export class Session {
         this.set({ stage: 'live', issue: undefined, quick: false })
         this.clock = window.setInterval(() => this.set({ seconds: this.seconds() }), 500)
         this.keepAwake()
+        this.applyImmersion()
         break
       case 'source':
       case 'caption':
@@ -430,6 +456,7 @@ export class Session {
     this.active = false
     clearInterval(this.clock)
     this.keepAwake()
+    this.applyImmersion()
   }
   private disconnect(leave = true) {
     this.cloud?.close(leave)

@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ErrorView, Help, HistoryView, Home, Login, Settings, Sheet } from './ui'
+import { ErrorView, Help, HistoryView, Home, ImmersionSettings, Login, Settings, Sheet } from './ui'
 import type { View } from './ui'
 import { Guest, Live, Loading } from './live'
 import { Session } from './session'
@@ -26,6 +26,7 @@ function App() {
       : state.issue && !guest ? <ErrorView {...props}/>
       : view === 'history' ? <Sheet title="对话记录" close={close}><HistoryView {...props}/></Sheet>
       : view === 'settings' ? <Sheet title="设置" close={close}><Settings {...props}/></Sheet>
+      : view === 'immersion' && guest && (active || stage === 'armed') ? <Sheet title="沉浸收听" close={close} compact><ImmersionSettings {...props}/></Sheet>
       : view === 'help' ? <Sheet title="使用指南" close={close}><Help mode={prefs.mode}/></Sheet>
       : null}
   </>
