@@ -77,7 +77,7 @@ function PocketSetup(props: Props) {
         </div>
       </div>
       {role ? <>
-        <p className="scan-hint">用另一台设备扫码，作为{role === 'host' ? '口袋机' : '收音机'}</p>
+        <p className="scan-hint">用{state.invite?.needsOwner ? '已授权的设备' : '另一台设备'}扫码，作为{role === 'host' ? '口袋机' : '收音机'}</p>
         {state.invite ? <PairView {...props}/> : <div className="loading" role="status">
           <LoaderCircle className="spinner" size={29}/>正在生成配对码…
         </div>}

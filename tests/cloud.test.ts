@@ -139,3 +139,36 @@ test('the pocket owner authorizes only the paired microphone until revocation', 
   assert.equal(f.calls.length, 2)
   assert.equal(f.store.size, 0)
 })
+
+test('a fresh phone can show a pocket QR for either role but only the owner can complete it', async () => {
+  for (const role of ['guest', 'host']) {
+    const f = fixture()
+    const pocket = { mode: 'pocket', pair: ['zh', 'en'] }
+    const invite = await (await f.post('room', { action: 'create', config: pocket, role })).json()
+    const { ticket, pickup } = invite
+    assert.ok(ticket && pickup && ticket !== pickup)
+    assert.equal(invite.grant, undefined)
+    const claim = () => f.post('room', { action: 'claim', pickup })
+    const join = (owner = '') => f.post('room', { action: 'join', ticket }, owner)
+    assert.equal((await claim()).status, 204)
+    assert.deepEqual(await (await join()).json(), { code: 'pocketAuth' })
+    assert.equal((await claim()).status, 204)
+    const scanner = await (await join(f.testOwner)).json()
+    assert.equal(scanner.authorizeMic, role === 'host')
+    assert.equal(scanner.pickup, undefined)
+    assert.equal((await join(f.testOwner)).status, 410)
+    assert.equal((await f.post('room', { action: 'claim', pickup: ticket })).status, 204)
+    const { grant } = await (await claim()).json()
+    assert.equal(grant.room, scanner.grant.room)
+    assert.equal(grant.role, role)
+    assert.notEqual(grant.role, scanner.grant.role)
+    assert.equal((await claim()).status, 204)
+    const call = { ...input, config: pocket, id: grant.room, grant }
+    assert.equal((await f.post('rtc', call)).status, 401)
+    assert.equal(f.calls.length, 0)
+    if (role === 'host') {
+      assert.equal((await f.post('room', { action: 'allow', grant: scanner.grant }, f.testOwner)).status, 204)
+      assert.equal((await f.post('rtc', call)).status, 200)
+    }
+  }
+})

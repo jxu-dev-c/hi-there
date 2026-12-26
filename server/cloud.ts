@@ -63,13 +63,25 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
   if (!body || typeof body !== 'object') return failure(400, 'invalid')
 
   if (op === 'room') {
-    if (body.action === 'create' && owner && validConfig(body.config) && body.config.mode !== 'text') {
+    if (body.action === 'create' && validConfig(body.config) && body.config.mode !== 'text') {
+      if (!owner && (body.config.mode !== 'pocket' || !['host', 'guest'].includes(body.role))) return failure(403, 'auth')
       const ticket = randomUUID()
       const room = randomUUID()
       const { pair, mode } = body.config
       const reverse = mode === 'pocket' && body.role === 'guest'
-      await cache.set('invite:' + ticket, { room, pair, mode, reverse }, { ttl: 180, name: 'earpiece invitation' })
-      return result(200, { ticket, pair, mode, grant: auth.grant(room, reverse ? 'guest' : 'host') })
+      // A fresh browser can display a QR. Keep the pickup key off the QR
+      // and withhold both relay grants until one device proves ownership.
+      const pickup = owner ? undefined : randomUUID()
+      await cache.set('invite:' + ticket, { room, pair, mode, reverse, pickup }, { ttl: 180, name: 'earpiece invitation' })
+      if (pickup) return result(200, { ticket, pair, mode, pickup })
+      return result(200, { ticket, pair, mode, authorizeMic: reverse, grant: auth.grant(room, reverse ? 'guest' : 'host') })
+    }
+    if (body.action === 'claim' && validId(body.pickup)) {
+      const key = 'pickup:' + body.pickup
+      const access = await cache.get(key)
+      if (!access || typeof access !== 'object') return result(204)
+      await cache.delete(key)
+      return result(200, access)
     }
     // Only the owner on the pocket device can enable the other microphone.
     // The QR alone never authorizes a paid call or issues an owner cookie.
@@ -88,10 +100,17 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
       return failure(403,'pairing')
     }
     const invitation = 'invite:' + body.ticket
-    const invite = await cache.get(invitation) as { room: string, pair: Pair, mode?: 'pair' | 'pocket', reverse?: boolean } | null
+    const invite = await cache.get(invitation) as { room: string, pair: Pair, mode?: 'pair' | 'pocket', reverse?: boolean, pickup?: string } | null
     if (!invite) return failure(410, 'pairing')
+    if (invite.pickup && !owner) return failure(403, 'pocketAuth')
     await cache.delete(invitation)
-    return result(200, { mode: invite.mode ?? 'pair', pair: invite.pair, grant: auth.grant(invite.room, invite.reverse ? 'host' : 'guest') })
+    const { room, pair, reverse, pickup } = invite
+    const mode = invite.mode ?? 'pair'
+    if (pickup) {
+      await cache.set('pickup:' + pickup, { mode, pair, grant: auth.grant(room, reverse ? 'guest' : 'host') },
+        { ttl: 25, name: 'approved pocket pairing' })
+    }
+    return result(200, { mode, pair, authorizeMic: !!pickup && !reverse, grant: auth.grant(room, reverse ? 'host' : 'guest') })
   }
 
   if (op !== 'rtc') return failure(404,'invalid')

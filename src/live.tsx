@@ -129,6 +129,7 @@ function PocketGuest({ session, state }: Pick<Props, 'session' | 'state'>) {
       </> : stage === 'tested' ? <>
         <h2>声音只从耳机传出吗？</h2>
         <p>蓝牙断开时系统可能切到外放。请在摘下耳机前暂停同传。</p>
+        {session.authorizesMic && <p className="fine">确认后，另一台设备可以启动本次计费同传。</p>}
         <button className="primary" onClick={() => void session.confirmHeadphones()}>我在耳机里听到了</button>
         <button className="text-button" onClick={() => void session.testHeadphones()}>再听一次</button>
       </> : stage === 'armed' ? <>

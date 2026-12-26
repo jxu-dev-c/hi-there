@@ -1,7 +1,7 @@
 import { FRAME_SAMPLES, listenerSide, sidelist, validConfig } from '../shared/protocol'
 import type { Config, DeviceRole, Problem, Side, Update } from '../shared/protocol'
 import type { AudioEngine } from './audio'
-import type { Access, Grant } from '../shared/relay'
+import type { Access, Grant, PendingInvite } from '../shared/relay'
 import { ListenerRelay } from './relay'
 
 type Hooks = {
@@ -47,6 +47,8 @@ async function localDescription(pc: RTCPeerConnection) {
 // request duration. Only guest output needs a separate, rotating delivery link.
 export class CloudLink {
   private grant?: Grant
+  private authorizeMic = false
+  private pickupTimer?: number
   private renewal?: number
   private streams: Peer[] = []
   private relay?: ListenerRelay
@@ -105,11 +107,35 @@ export class CloudLink {
 
   private async pair(role: DeviceRole) {
     const body = this.ticket ? { action: 'join', ticket: this.ticket } : { action: 'create', config: this.config, role }
-    const { grant, pair, ticket, mode } = await request('room', body, this.join.signal) as Access
+    const invite = await request('room', body, this.join.signal) as Access | PendingInvite
     if (this.gone) return
+    const { mode, pair, ticket } = invite
     if (mode !== this.config.mode) return this.fail('pairing')
+    if (ticket) {
+      const url = location.origin + '/#listen=' + ticket + '&lang=' + pair[listenerSide(mode)]
+        + (mode === 'pocket' ? '&mode=pocket' : '')
+      const { default: QRCode } = await import('qrcode')
+      const qr = await QRCode.toDataURL(url, { width: 480, margin: 3 })
+      if (this.gone) return
+      this.hooks.event({ type: 'invite', url, qr, needsOwner: 'pickup' in invite })
+    }
+    if ('pickup' in invite) return this.claim(invite.pickup)
+    this.attach(invite)
+  }
+
+  private async claim(pickup: string) {
+    const access = await request('room', { action: 'claim', pickup }, this.join.signal) as Access | undefined
+    if (this.gone) return
+    if (access) return this.attach(access)
+    this.pickupTimer = window.setTimeout(() => {
+      void this.claim(pickup).catch(() => this.fail('offline'))
+    }, 1200)
+  }
+
+  private attach({ grant, pair, mode, authorizeMic }: Access) {
     this.grant = grant
-    if (this.ticket && grant.role === 'host') this.leaseId = grant.room
+    this.authorizeMic = !!authorizeMic
+    if (mode === 'pocket' && grant.role === 'host') this.leaseId = grant.room
     this.config.pair = pair
     this.relay = new ListenerRelay(grant, {
       paired: () => {
@@ -122,12 +148,6 @@ export class CloudLink {
         else this.fail(code)
       },
     })
-    if (this.ticket) return
-    const url = location.origin + '/#listen=' + ticket + '&lang=' + pair[listenerSide(mode)]
-      + (mode === 'pocket' ? '&mode=pocket' : '')
-    const { default: QRCode } = await import('qrcode')
-    const qr = await QRCode.toDataURL(url, { width: 480, margin: 3 })
-    if (!this.gone) this.hooks.event({ type: 'invite', url, qr })
   }
 
   private silenceGuard() {
@@ -193,9 +213,11 @@ export class CloudLink {
     return pc
   }
 
+  get authorizesMic() { return this.authorizeMic }
+
   async confirmHeadphones() {
     if (this.grant?.role !== 'guest') return
-    if (!this.ticket) {
+    if (this.authorizeMic) {
       const allow = () => request('room', { action: 'allow', grant: this.grant }, this.join.signal)
       try {
         await allow()
@@ -209,7 +231,7 @@ export class CloudLink {
   }
 
   private get callAccess() {
-    return { id: this.leaseId, grant: this.ticket ? this.grant : undefined }
+    return { id: this.leaseId, grant: this.config.mode === 'pocket' ? this.grant : undefined }
   }
 
   async start(engine: AudioEngine, pair: Config['pair']) {
@@ -267,9 +289,10 @@ export class CloudLink {
     this.gone = true
     this.stopStreams()
     clearTimeout(this.pairingTimeout)
+    clearTimeout(this.pickupTimer)
     clearInterval(this.renewal)
     this.join.abort()
-    if (!this.ticket && this.grant?.role === 'guest') {
+    if (this.authorizeMic && this.grant?.role === 'guest') {
       void request('room', { action: 'revoke', grant: this.grant }).catch(() => {})
     }
     this.relay?.close()

@@ -8,7 +8,7 @@ import type { DeviceRole, Mode, Pair, Problem, Update } from '../shared/protocol
 export type Stage = 'idle' | 'opening' | 'roles' | 'pairing' | 'invite' | 'paired' | 'connecting'
   | 'testing' | 'tested' | 'confirming' | 'armed' | 'live' | 'paused' | 'guest' | 'left'
 type Status = { authorized: boolean, configured: boolean }
-type Invite = { url: string, qr: string }
+type Invite = Extract<Update, { type: 'invite' }>
 interface State {
   stage: Stage
   prefs: Preferences
@@ -83,17 +83,25 @@ export class Session {
       }).catch(() => this.problem('offline'))
     } else void this.status()
     document.addEventListener('visibilitychange', this.onHide)
+    // A camera or shared link may reuse the open tab and change only its fragment.
+    const onInvite = () => {
+      const params = new URLSearchParams(location.hash.slice(1))
+      if (['idle', 'roles', 'invite', 'left'].includes(this.state.stage) && params.has('listen')) location.reload()
+    }
+    window.addEventListener('hashchange', onInvite)
     window.addEventListener('pagehide', this.onHide)
     window.addEventListener('offline', this.onOffline)
     window.addEventListener('online', this.onOnline)
     return () => {
       document.removeEventListener('visibilitychange', this.onHide)
+      window.removeEventListener('hashchange', onInvite)
       window.removeEventListener('pagehide', this.onHide)
       window.removeEventListener('offline', this.onOffline)
       window.removeEventListener('online', this.onOnline)
       this.end()
     }
   }
+  get authorizesMic() { return this.cloud?.authorizesMic }
   private get pocketListener() {
     return this.state.guest && this.state.prefs.mode === 'pocket'
   }
@@ -137,7 +145,6 @@ export class Session {
     if (!guest && (!role || role === this.state.role)) return
     if (!navigator.onLine) return this.problem('offline')
     if (!guest && status && !status.configured) return this.problem('key')
-    if (!guest && status && !status.authorized) return this.problem('auth')
     this.set({ role, invite: undefined })
     this.connect('pocket')
   }
@@ -188,7 +195,7 @@ export class Session {
     } else if (!['idle', 'guest', 'paused'].includes(stage)) return
     if (!navigator.onLine) return this.problem('offline')
     if (!guest) {
-      if (!this.ticket && status && !status.authorized) return this.set({ issue: 'auth' })
+      if (prefs.mode !== 'pocket' && status && !status.authorized) return this.set({ issue: 'auth' })
       if (status && !status.configured) { void this.status(); return this.set({ issue: 'key' }) }
     }
     this.continuing = resume

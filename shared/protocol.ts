@@ -39,9 +39,9 @@ export const validConfig = (value: unknown): value is Config => {
 
 export type Problem = 'key' | 'quota' | 'limit' | 'offline' | 'unavailable' | 'slow' | 'expired'
   | 'busy' | 'missingPeer' | 'invalid' | 'idle' | 'pairing' | 'permission' | 'mic' | 'insecure' | 'audio'
-  | 'hidden' | 'interrupted' | 'auth'
+  | 'hidden' | 'interrupted' | 'auth' | 'pocketAuth'
 export type Update =
-  | { type: 'invite', url: string, qr: string }
+  | { type: 'invite', url: string, qr: string, needsOwner: boolean }
   | { type: 'paired', pair: Pair, role: DeviceRole }
   | { type: 'ready', pair: Pair }
   | { type: 'headphones' | 'paused' | 'connecting' | 'ended' }

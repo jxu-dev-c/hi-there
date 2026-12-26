@@ -543,3 +543,28 @@ test('the initiating phone can play in a pocket while the scanning phone capture
     expect((await stats(mic)).active).toBe(0)
   } finally { await mic.close() }
 })
+
+for (const role of ['口袋机', '收音机']) {
+  test('a fresh ' + role + ' can show the QR while the authorized device scans', async ({ page, browser }) => {
+    await page.setExtraHTTPHeaders({ 'x-fresh-browser': '1' })
+    const scanner = await browser.newPage({ isMobile: true })
+    const [pocket, mic] = role === '口袋机' ? [page, scanner] : [scanner, page]
+    try {
+      await synthetic(pocket, 'deny')
+      await synthetic(mic, 'direction')
+      const url = await pocketInvite(page, role)
+      await expect(page.getByRole('dialog')).toHaveCount(0)
+      await scanner.goto(new URL(url).origin)
+      await scanner.goto(url)
+      await tap(pocket, '播放提示音')
+      await tap(pocket, '我在耳机里听到了')
+      await expect(menu(mic, 'I speak')).toBeVisible()
+      await tap(mic, 'Start')
+      await expect(mic.getByText(/What time/)).toBeVisible()
+      await expect(pocket.getByText(/第一班火车/)).toBeVisible()
+      expect(await stats(pocket)).toMatchObject({ opened: 0, frames: 0 })
+      await tap(mic, '结束')
+      await expect(button(page, '我有两台设备')).toBeVisible()
+    } finally { await scanner.close() }
+  })
+}

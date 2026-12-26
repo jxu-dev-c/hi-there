@@ -1,5 +1,5 @@
 // Loopback-only development server. It shares the deployed WebRTC and guest paths.
-import { createServer } from 'node:http'
+import { createServer, type IncomingMessage } from 'node:http'
 import { randomUUID } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
@@ -26,7 +26,8 @@ export function memoryCache() {
   }
 }
 
-export async function gateway({ port, vite, upstream, key = process.env.OPENAI_API_KEY || '' }: {
+export async function gateway({ port, vite, upstream, isOwner = () => true, key = process.env.OPENAI_API_KEY || '' }: {
+  isOwner?: (req: IncomingMessage) => boolean
   port: number, vite?: ViteDevServer, upstream?: typeof fetch, key?: string
 }) {
   const secret = randomUUID()
@@ -44,7 +45,7 @@ export async function gateway({ port, vite, upstream, key = process.env.OPENAI_A
         for await (const b of req) chunks.push(b)
         const response = await cloud(new Request('http://' + req.headers.host + path, {
           method: req.method, body: chunks.length ? Buffer.concat(chunks) : undefined,
-          headers: { origin:req.headers.origin || '', cookie:cookie + '=' + permits(secret).owner },
+          headers: { origin:req.headers.origin || '', cookie: isOwner(req) ? cookie + '=' + permits(secret).owner : '' },
         }), { cache, secret, key, upstream })
         return res.writeHead(response.status, Object.fromEntries(response.headers)).end(await response.text())
       }
