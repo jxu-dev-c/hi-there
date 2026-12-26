@@ -1,3 +1,4 @@
+import type { Grant } from '../shared/relay.js'
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto'
 
 export const DAY = 86400
@@ -26,6 +27,16 @@ export function permits(secret: string) {
       if (!token || !/^[a-z0-9]{1,10}\.[\w-]{16}\.[\w-]{43}$/.test(token)) return false
       const [expiry, nonce, mac] = token.split('.')
       return parseInt(expiry!, 36) > now() && equal(mac!, sign(purpose + ':' + expiry + '.' + nonce))
+    },
+    grant(room: string, role: Grant['role']): Grant {
+      const until = now() + 7200
+      return { room, role, until, proof: sign('relay:' + room + ':' + role + ':' + until) }
+    },
+    verify(grant: Grant) {
+      return !!grant && /^[a-zA-Z0-9_-]{43}$/.test(grant.room) &&
+        (grant.role === 'host' || grant.role === 'guest') && Number.isInteger(grant.until)
+        && grant.until > now() && typeof grant.proof === 'string' &&
+        equal(grant.proof, sign('relay:' + grant.room + ':' + grant.role + ':' + grant.until))
     },
     pin,
     acceptsPin(value: string) {

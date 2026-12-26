@@ -187,7 +187,7 @@ export function Help({ mode, cloud }: { mode: Mode, cloud?: boolean }) {
       <h3>3　把手机放在两人中间</h3><p>优先使用 iPhone 内置麦克风。蓝牙通话模式可能合并左右声道，可改用有线立体声耳机或双机收听。</p>
     </>}
     {mode === 'pair' && <>
-      <h3>1　两台手机分别连接耳机</h3><p>{cloud ? '建议两台手机连接同一 Wi-Fi。主手机负责收音，另一台只收听自己的译文。' : '两台手机和 Mac 连接同一 Wi-Fi。初次使用请在 Mac 打开本地连接页，为两台手机配置 HTTPS。'}</p>
+      <h3>1　两台手机分别连接耳机</h3><p>{cloud ? '两台手机各自联网即可。主手机负责收音，另一台只收听自己的译文。' : '两台手机和 Mac 连接同一 Wi-Fi。初次使用请在 Mac 打开本地连接页，为两台手机配置 HTTPS。'}</p>
       <h3>2　对方扫码加入</h3><p>选择各自的语言，点击「连接另一台手机」。对方用相机扫码打开链接，自动进入同传。若系统阻止声音播放，轻点一次即可收听。</p>
       <h3>3　使用主手机收音</h3><p>主手机放在两人中间。翻译分别发送到各自的手机，另一台手机不采集声音。</p>
     </>}
@@ -320,7 +320,7 @@ export function ErrorView({ state, session }: Props) {
   const online = state.status?.transport === 'webrtc'
   const detail = online && state.issue === 'offline' ? '请确认网络畅通，并允许 WebRTC 音频连接。换一个网络后可重试。'
     : online && state.issue === 'key' ? '请检查 Vercel 生产环境的语音配置。'
-    : online && state.issue === 'missingPeer' ? '两路翻译已停止。请将两台手机连接同一 Wi-Fi，保持页面在前台，重新扫码。' : base
+    : online && state.issue === 'missingPeer' ? '两路翻译已停止。请检查双方网络，保持页面在前台，重新扫码。' : base
   return <Sheet title={heading} close={() => session.dismiss()} compact>
     <div className="error-view" role="alert"><AlertCircle className="warm" size={36}/><p>{detail}</p>
       <button className="secondary" onClick={() => session.dismiss()}>知道了</button></div>

@@ -34,6 +34,7 @@ interface State {
 export class Session {
   private activation = new URLSearchParams(location.hash.slice(1)).get('activate')
   private cloud?: CloudLink
+  private fragmentKey = new URLSearchParams(location.hash.slice(1)).get('k')
   private ticket = new URLSearchParams(location.hash.slice(1)).get('listen')
   private state: State
   private listeners = new Set<() => void>()
@@ -261,7 +262,7 @@ export class Session {
     const { prefs, guest, status } = this.state
     if (status?.transport === 'webrtc' && this.engine) {
       if (!window.RTCPeerConnection) return this.problem('audio')
-      const link: CloudLink = new CloudLink({ mode, pair: prefs.pair }, this.ticket, {
+      const link: CloudLink = new CloudLink({ mode, pair: prefs.pair }, this.ticket, this.fragmentKey, {
         event: msg => { if (this.cloud === link) this.event(msg) },
         play: (side, frame) => {
           if (this.cloud === link && this.active) this.play(side, new Int16Array(frame))

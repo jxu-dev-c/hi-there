@@ -72,32 +72,21 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
   if (!body || typeof body !== 'object') return failure(400, 'invalid')
 
   if (op === 'room') {
-    // This cache holds signaling descriptions only. Audio and transcript data
-    // travel directly on the browser-to-browser connection.
-    if (body.action === 'create' && owner && validConfig(body.config) && sdp(body.offer)) {
+    if (body.action === 'create' && owner && validConfig(body.config) && body.config.mode === 'pair') {
       const ticket = auth.issue('room', 180)
-      await cache.set('offer:' + auth.id(ticket), { offer: body.offer, pair: body.config.pair, owner: auth.id(token!) },
-        { ttl: 180, name: 'earpiece invitation' })
-      return result(200, { ticket })
+      const room = auth.id(ticket)
+      const pair = body.config.pair
+      await cache.set('invite:' + room, { pair }, { ttl: 180, name: 'earpiece invitation' })
+      return result(200, { ticket, pair, grant: auth.grant(room, 'host') })
     }
-    if (typeof body.ticket !== 'string' || !auth.valid('room', body.ticket)) return failure(403,'pairing')
-    const id = auth.id(body.ticket)
-    const offer = await cache.get('offer:' + id) as { offer: string, pair: Pair, owner: string } | null
-    if (!offer) return failure(410, 'pairing')
-    const a = 'answer:' + id
-    if (body.action === 'answer' && owner && offer.owner === auth.id(token!)) {
-      const answer = await cache.get(a)
-      if (!answer) return result(202, { waiting: true })
-      await Promise.all([cache.delete('offer:' + id), cache.delete(a)])
-      return result(200, { answer })
+    if (body.action !== 'join' || typeof body.ticket !== 'string' || !auth.valid('room', body.ticket)) {
+      return failure(403,'pairing')
     }
-    if (await cache.get(a)) return failure(410,'pairing')
-    if (body.action === 'join') return result(200, { offer: offer.offer, pair: offer.pair })
-    if (body.action === 'respond' && sdp(body.answer)) {
-      await cache.set(a, body.answer, { ttl: 60, name: 'earpiece answer' })
-      return result(200, { ok: true })
-    }
-    return failure(400,'invalid')
+    const room = auth.id(body.ticket)
+    const invite = await cache.get('invite:' + room) as { pair: Pair } | null
+    if (!invite) return failure(410, 'pairing')
+    await cache.delete('invite:' + room)
+    return result(200, { pair: invite.pair, grant: auth.grant(room, 'guest') })
   }
 
   if (op !== 'rtc') return failure(404,'invalid')

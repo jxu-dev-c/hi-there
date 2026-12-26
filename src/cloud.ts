@@ -1,6 +1,8 @@
 import { FRAME_SAMPLES, sidelist } from '../shared/protocol'
-import type { Config, Pair, Problem, Side, Update } from '../shared/protocol'
+import type { Config, Problem, Side, Update } from '../shared/protocol'
 import type { AudioEngine } from './audio'
+import type { Access } from '../shared/relay'
+import { ListenerRelay, newKey } from './relay'
 
 type Hooks = {
   event: (event: Update) => void
@@ -23,8 +25,8 @@ async function request(route: 'rtc' | 'room', body: object, signal?: AbortSignal
   return obj
 }
 
-async function localDescription(pc: RTCPeerConnection, type: 'offer' | 'answer') {
-  const desc = type === 'offer' ? await pc.createOffer() : await pc.createAnswer()
+async function localDescription(pc: RTCPeerConnection) {
+  const desc = await pc.createOffer()
   await pc.setLocalDescription(desc)
   if (pc.iceGatheringState !== 'complete') await new Promise<void>(resolve => {
     const finish = () => {
@@ -41,12 +43,11 @@ async function localDescription(pc: RTCPeerConnection, type: 'offer' | 'answer')
   return pc.localDescription.sdp
 }
 
-// Cloud calls use two direct OpenAI audio peers. Vercel is only involved in
-// negotiation, temporary pairing, and a short lease. No 300s HTTP/WebSocket cutoff.
+// Two direct OpenAI peers carry the conversation independently of Vercel's
+// request duration. Only guest output needs a separate, rotating delivery link.
 export class CloudLink {
   private streams: Peer[] = []
-  private room?: RTCPeerConnection
-  private channel?: RTCDataChannel
+  private relay?: ListenerRelay
   private gone = false
   private run?: AbortController
   private join = new AbortController()
@@ -59,7 +60,7 @@ export class CloudLink {
   private prepared = false
   private running = false
 
-  constructor(private config: Config, private ticket: string | null, private hooks: Hooks) {}
+  constructor(private config: Config, private ticket: string | null, private fragmentKey: string | null, private hooks: Hooks) {}
   open(engine: AudioEngine) {
     if (this.config.mode !== 'pair') return this.start(engine)
     this.pairingTimeout = window.setTimeout(() => this.fail('pairing'), this.ticket ? 26_000 : 183_000)
@@ -71,79 +72,49 @@ export class CloudLink {
     this.hooks.event({ type: 'error', code })
   }
   private peerEvent(msg: Update) {
-    if (this.channel?.readyState === 'open') this.channel.send(JSON.stringify(msg))
+    this.relay?.send(JSON.stringify(msg))
   }
-  private pairChannel(dc: RTCDataChannel, pair: Pair) {
-    this.channel = dc
-    dc.binaryType = 'arraybuffer'
-    let entered = false
-    const enter = () => {
-      if (this.gone || entered) return
-      entered = true
-      clearTimeout(this.pairingTimeout)
-      this.hooks.event({ type: 'paired', pair })
+  private listenerData(data: ArrayBuffer | string) {
+    if (this.gone) return
+    if (data instanceof ArrayBuffer) {
+      if (this.ticket && this.running && data.byteLength === FRAME_SAMPLES * 2) this.hooks.play(1, data)
+      return
     }
-    dc.onopen = enter
-    if (dc.readyState === 'open') enter()
-    dc.onclose = () => this.fail('missingPeer')
-    dc.onerror = () => this.fail('missingPeer')
-    dc.onmessage = ({ data }) => {
-      if (this.gone) return
-      if (data instanceof ArrayBuffer) {
-        if (this.ticket && this.running && data.byteLength === FRAME_SAMPLES * 2) this.hooks.play(1, data)
-        return
-      }
-      let event: Update
-      try { event = JSON.parse(data) } catch { return }
-      if (event.type === 'ended') { this.hooks.event(event); return }
-      if (event.type === 'paused') {
-        this.stopStreams()
-        this.hooks.event(event)
-        return
-      }
-      // A guest can pause or leave. It cannot order the host to open paid calls.
-      if (!this.ticket) return
-      if (event.type === 'ready') this.running = true
-      if (['ready', 'connecting'].includes(event.type)
-        || (event.type === 'caption' && event.side === 1 && typeof event.delta === 'string')) this.hooks.event(event)
+    let event: Update
+    try { event = JSON.parse(data) } catch { return }
+    if (event.type === 'paused') {
+      this.stopStreams()
+      this.hooks.event(event)
+      return
     }
+    if (!this.ticket) return
+    if (event.type === 'ready') this.running = true
+    if (['ready', 'connecting'].includes(event.type)
+      || (event.type === 'caption' && event.side === 1 && typeof event.delta === 'string')) this.hooks.event(event)
   }
 
   private async pair() {
-    const pc = this.room = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.cloudflare.com:3478' }] })
-    pc.onconnectionstatechange = () => {
-      if (['disconnected', 'failed', 'closed'].includes(pc.connectionState)) this.fail('missingPeer')
-    }
-    const room = (data: object) => request('room', data, this.join.signal)
-    if (this.ticket) {
-      const { pair, offer } = await room({ action: 'join', ticket: this.ticket })
-      pc.ondatachannel = ({ channel }) => this.pairChannel(channel, pair)
-      await pc.setRemoteDescription({ type: 'offer', sdp: offer })
-      const answer = await localDescription(pc, 'answer')
-      await room({ action: 'respond', ticket: this.ticket, answer })
-      return
-    }
-    this.pairChannel(pc.createDataChannel('hi-there-listen'), this.config.pair)
-    const offer = await localDescription(pc, 'offer')
-    const { ticket } = await room({ action: 'create', config: this.config, offer })
-    const url = location.origin + '/#listen=' + ticket + '&lang=' + this.config.pair[1]
-    const { default: QRCode } = await import('qrcode')
-    const qr = await QRCode.toDataURL(url, { width: 420, margin: 2 })
+    const key = this.ticket ? this.fragmentKey : newKey()
+    if (!key) return this.fail('pairing')
+    const body = this.ticket ? { action: 'join', ticket: this.ticket } : { action: 'create', config: this.config }
+    const { grant, pair, ticket } = await request('room', body, this.join.signal) as Access
     if (this.gone) return
-    this.hooks.event({ type: 'invite', url, qr })
-    while (!this.gone) {
-      await new Promise(resolve => setTimeout(resolve, 1100))
-      if (this.gone) return
-      const { answer } = await room({ action: 'answer', ticket })
-      if (answer) {
-        await pc.setRemoteDescription({ type: 'answer', sdp: answer })
-        this.pairingTimeout && clearTimeout(this.pairingTimeout)
-        if (this.channel?.readyState !== 'open') {
-          this.pairingTimeout = window.setTimeout(() => this.fail('missingPeer'), 16_000)
-        }
-        return
-      }
-    }
+    this.relay = new ListenerRelay(grant, key, {
+      paired: () => {
+        clearTimeout(this.pairingTimeout)
+        this.hooks.event({ type: 'paired', pair })
+      },
+      data: payload => this.listenerData(payload),
+      fail: code => {
+        if (this.ticket && code === 'missingPeer') this.hooks.event({ type: 'ended' })
+        else this.fail(code)
+      },
+    })
+    if (this.ticket) return
+    const url = location.origin + '/#listen=' + ticket + '&lang=' + pair[1] + '&k=' + key
+    const { default: QRCode } = await import('qrcode')
+    const qr = await QRCode.toDataURL(url, { width: 480, margin: 3 })
+    if (!this.gone) this.hooks.event({ type: 'invite', url, qr })
   }
 
   private silenceGuard() {
@@ -163,9 +134,7 @@ export class CloudLink {
       engine.receive(track, frame => {
         if (!this.running || signal.aborted) return
         if (this.config.mode === 'pair' && side === 1) {
-          if (this.channel?.readyState !== 'open') return this.fail('missingPeer')
-          if (this.channel.bufferedAmount > 80_000) return this.fail('slow')
-          this.channel.send(frame)
+          this.relay?.send(frame)
         } else this.hooks.play(side, frame)
       })
     }
@@ -213,7 +182,7 @@ export class CloudLink {
 
   async start(engine: AudioEngine) {
     if (this.gone || this.ticket || this.run) return
-    if (this.config.mode === 'pair' && this.channel?.readyState !== 'open') return this.fail('missingPeer')
+    if (this.config.mode === 'pair' && !this.relay) return this.fail('missingPeer')
     const { signal } = this.run = new AbortController()
     this.hooks.event({ type: 'connecting' })
     this.peerEvent({ type: 'connecting' })
@@ -221,7 +190,7 @@ export class CloudLink {
     const id = this.leaseId
     try {
       const peers = sidelist.map(side => this.livePeer(side, engine, signal))
-      const offers = await Promise.all(peers.map(pc => localDescription(pc, 'offer')))
+      const offers = await Promise.all(peers.map(pc => localDescription(pc)))
       await this.leaseClosed
       if (signal.aborted) return
       this.prepared = true
@@ -267,8 +236,6 @@ export class CloudLink {
     this.stopStreams()
     clearTimeout(this.pairingTimeout)
     this.join.abort()
-    if (!this.ticket) this.peerEvent({ type: 'ended' })
-    this.channel?.close()
-    this.room?.close()
+    this.relay?.close()
   }
 }
