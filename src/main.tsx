@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { ErrorView, Help, HistoryView, Home, Login, PairView, Settings, Sheet } from './ui'
+import { ErrorView, Help, HistoryView, Home, Login, Settings, Sheet } from './ui'
 import type { View } from './ui'
 import { Guest, Live, Loading } from './live'
 import { Session } from './session'
@@ -24,10 +24,9 @@ function App() {
     {active ? <Live {...props}/> : guest ? <Guest {...props}/> : <Home {...props}/>}
     {loading && !guest ? <Sheet title="准备同传"  close={cancel} compact><Loading {...props}/></Sheet>
       : state.issue && !guest ? <ErrorView {...props}/>
-      : stage === 'invite' && !guest && prefs.mode === 'pair' ? <Sheet title="扫码加入收听"  close={cancel}><PairView {...props}/></Sheet>
       : view === 'history' ? <Sheet title="对话记录" close={close}><HistoryView {...props}/></Sheet>
       : view === 'settings' ? <Sheet title="设置" close={close}><Settings {...props}/></Sheet>
-      : view === 'help' ? <Sheet title={guest ? 'Hi There' : '使用指南'} close={close}><Help mode={prefs.mode}/></Sheet>
+      : view === 'help' ? <Sheet title="使用指南" close={close}><Help mode={prefs.mode}/></Sheet>
       : null}
   </>
 }

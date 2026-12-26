@@ -95,48 +95,45 @@ export class CloudLink {
       this.hooks.event(event)
       return
     }
-    if (mode === 'pocket') {
-      if (this.grant?.role === 'guest' && event.type === 'check') {
-        if (this.running) {
-          this.stopStreams()
-          this.hooks.event({ type: 'standby' })
-        }
-        this.peerEvent({ type: this.confirmed ? 'headphones' : 'recheck' })
-        return
-      }
-      if (this.grant?.role === 'host' && event.type === 'recheck') {
+    if (this.grant?.role === 'guest' && event.type === 'check') {
+      if (this.running) {
         this.stopStreams()
-        this.hooks.event(event)
-        return
+        this.hooks.event({ type: 'standby' })
       }
+      this.peerEvent({ type: this.confirmed ? 'headphones' : 'recheck' })
+      return
+    }
+    if (this.grant?.role === 'host' && event.type === 'recheck') {
+      this.stopStreams()
+      this.hooks.event(event)
+      return
     }
     if (this.grant?.role !== 'guest') {
-      if (mode === 'pocket' && event.type === 'headphones') {
+      if (event.type === 'headphones') {
         if (this.running) this.peerEvent({ type: 'ready', pair: this.config.pair })
         else this.hooks.event(event)
       }
       return
     }
     if (event.type === 'ready') {
-      if (this.running || (mode === 'pocket' && !this.confirmed)) return
+      if (this.running || !this.confirmed) return
       // A pocket invitation is issued before the final language selection.
       const pair = event.pair
       if (!validConfig({ mode, pair })) return this.fail('invalid')
       this.running = true
       this.hooks.event({ type: 'ready', pair })
     } else if (event.type === 'connecting'
-      || (event.type === 'caption' && event.side === listenerSide(mode) && typeof event.delta === 'string')) this.hooks.event(event)
+      || (event.type === 'caption' && event.side === listenerSide && typeof event.delta === 'string')) this.hooks.event(event)
   }
 
   private async pair(role: DeviceRole) {
     const body = this.ticket ? { action: 'join', ticket: this.ticket } : { action: 'create', config: this.config, role }
     const invite = await request('room', body, this.join.signal) as Access
     if (this.gone) return
-    const { mode, pair, ticket } = invite
-    if (mode !== this.config.mode) return this.fail('pairing')
+    const { mode, ticket } = invite
+    if (mode !== 'pocket') return this.fail('pairing')
     if (ticket) {
-      const url = location.origin + '/#listen=' + ticket + '&lang=' + pair[listenerSide(mode)]
-        + (mode === 'pocket' ? '&mode=pocket' : '')
+      const url = location.origin + '/#pocket=' + ticket
       const { default: QRCode } = await import('qrcode')
       const qr = await QRCode.toDataURL(url, { width: 480, margin: 3 })
       if (this.gone) return
@@ -147,10 +144,10 @@ export class CloudLink {
 
   get pairing(): Access | undefined {
     if (!this.grant || this.config.mode !== 'pocket') return
-    return { ...this.config, grant: this.grant }
+    return { mode: 'pocket', pair: this.config.pair, grant: this.grant }
   }
 
-  attach({ grant, pair, mode }: Access) {
+  attach({ grant, pair }: Access) {
     this.grant = grant
     if (grant.role === 'host') this.leaseId = grant.room
     this.config.pair = pair
@@ -158,15 +155,13 @@ export class CloudLink {
       paired: () => {
         clearTimeout(this.pairingTimeout)
         this.hooks.event({ type: 'paired', pair: this.config.pair, role: grant.role })
-        if (mode === 'pocket') {
-          if (grant.role === 'host') this.peerEvent({ type: 'check' })
-          else this.peerEvent({ type: this.confirmed ? 'headphones' : 'recheck' })
-        }
+        if (grant.role === 'host') this.peerEvent({ type: 'check' })
+        else this.peerEvent({ type: this.confirmed ? 'headphones' : 'recheck' })
       },
-      away: mode === 'pocket' || grant.role === 'host' ? () => {
+      away: () => {
         this.stopStreams()
         this.hooks.event({ type: 'away' })
-      } : undefined,
+      },
       silence: () => {
         if (this.gone) return
         this.hooks.silence()
@@ -174,7 +169,7 @@ export class CloudLink {
       data: payload => this.listenerData(payload),
       fail: code => {
         if (code === 'pairing') this.close(false)
-        if (code === 'pairing' || ((mode === 'pocket' || grant.role === 'guest') && code === 'missingPeer')) this.hooks.event({ type: 'ended' })
+        if (code === 'pairing' || code === 'missingPeer') this.hooks.event({ type: 'ended' })
         else this.fail(code)
       },
     })
@@ -196,7 +191,7 @@ export class CloudLink {
       if (signal.aborted || this.config.mode === 'text' || track.kind !== 'audio') return
       engine.receive(track, frame => {
         if (!this.running || signal.aborted) return
-        if (side === listenerSide(this.config.mode)) this.relay?.send(frame)
+        if (side === listenerSide) this.relay?.send(frame)
         else this.hooks.play(frame)
       })
     }
@@ -236,7 +231,7 @@ export class CloudLink {
       if (msg.type === 'session.output_transcript.delta') {
         this.silenceGuard()
         const event: Update = { type: 'caption', side, ...line }
-        if (this.config.mode !== 'text' && side === listenerSide(this.config.mode)) this.peerEvent(event)
+        if (this.config.mode !== 'text' && side === listenerSide) this.peerEvent(event)
         else this.hooks.event(event)
       }
     }

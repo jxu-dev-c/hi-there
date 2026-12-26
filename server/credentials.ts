@@ -1,15 +1,15 @@
 import { createHmac } from 'node:crypto'
 import type { Grant } from '../shared/relay.js'
-import type { Config } from '../shared/protocol.js'
+import type { Pair } from '../shared/protocol.js'
 import type { Ephemeral } from './cloud.js'
 
-export type Room = Config & { reverse: boolean, joined: boolean, until?: number }
+export type Room = { mode: 'pocket', pair: Pair, reverse: boolean, joined: boolean, until?: number }
 export const graceSeconds = 120
 
 // The same room controls QR entry, reconnects and the paired microphone.
 export async function roomFor(cache: Ephemeral, id: string) {
   const room = await cache.get('room:' + id) as Room | undefined
-  if (room && (!room.until || Date.now() < room.until)) return room
+  if (room?.mode === 'pocket' && (!room.until || Date.now() < room.until)) return room
 }
 export function saveRoom(cache: Ephemeral, id: string, room: Room) {
   // Active rooms refresh on WebSocket rotation. A finished room never renews on a reconnect.

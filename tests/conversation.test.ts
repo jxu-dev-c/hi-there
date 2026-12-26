@@ -7,14 +7,14 @@ import { settings, problem } from '../server/interpreter'
 test('validated language codes and fixed model protect the provider session', () => {
   for (const code of codes) {
     const pair: [typeof code, typeof code] = [code, code === 'en' ? 'zh' : 'en']
-    assert.equal(validConfig({ mode:'pair', pair }), true)
+    assert.equal(validConfig({ mode:'pocket', pair }), true)
     const s = settings(pair, 0)
     assert.equal(s.model, 'gpt-live-1.2')
     assert.equal(s.store, false)
     assert.equal(s.audio.format.rate, 24_000)
   }
   for (const invalid of [['en','en'],['zh','__proto__'],['hi','toString'],['xy','zh'],['zh','en','es'],null]) {
-    assert.equal(validConfig({ mode:'pair', pair:invalid }), false)
+    assert.equal(validConfig({ mode:'pocket', pair:invalid }), false)
   }
   assert.equal(validConfig({ mode:'invalid', pair:['de','ko'] }), false)
   assert.equal(problem(401), 'key')

@@ -65,7 +65,6 @@ export class AudioIssue extends Error {
 interface AudioHooks {
   frame: (level: number) => void
   interrupt: (code: Problem) => void
-  blocked: (needsGesture: boolean) => void
 }
 
 export class AudioEngine {
@@ -85,8 +84,7 @@ export class AudioEngine {
   async open(mode: Mode, volume: number, guest: boolean) {
     if (!window.isSecureContext) throw new AudioIssue('insecure')
     if (!window.AudioContext) throw new AudioIssue('audio')
-    const pocket = guest && mode === 'pocket'
-    if (pocket) {
+    if (guest) {
       const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
       if (session) {
         const previous = session.type
@@ -102,9 +100,9 @@ export class AudioEngine {
     unlock.buffer = context.createBuffer(1, 1, context.sampleRate)
     unlock.connect(context.destination)
     unlock.start()
-    if (pocket) {
-      await resume
-      if (this.closed) return
+    await resume
+    if (this.closed) return
+    if (guest) {
       if (!this.canPlay) throw new AudioIssue('audio')
       // Never resume private playback automatically after a route change.
       this.guarding = true
@@ -113,19 +111,6 @@ export class AudioEngine {
       context.onstatechange = () => { if (!this.canPlay) this.routeChanged() }
       return
     }
-    // Joining is independent of autoplay. A suspended context must never
-    // block captions or make a listener authorize a microphone.
-    if (guest) {
-      const report = () => {
-        if (!this.closed) this.hooks.blocked(context.state !== 'running')
-      }
-      context.onstatechange = report
-      void resume.then(report, report)
-      window.setTimeout(report, 220)
-      return
-    }
-    await resume
-    if (this.closed) return
     if (!navigator.mediaDevices?.getUserMedia || !context.audioWorklet) throw new AudioIssue('insecure')
     await this.microphone()
     if (this.closed || !this.stream) return
@@ -156,11 +141,6 @@ export class AudioEngine {
   }
 
   get canPlay() { return this.ctx?.state === 'running' }
-
-  unlock() {
-    if (!this.ctx || this.closed) return
-    void this.ctx.resume().then(() => this.hooks.blocked(!this.canPlay)).catch(() => this.hooks.blocked(true))
-  }
 
   get microphoneTrack() { return this.stream?.getAudioTracks()[0] }
 

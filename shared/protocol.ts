@@ -21,13 +21,13 @@ export const isLanguage = (value: unknown): value is Language =>
 export const MODEL = 'gpt-live-1.2'
 export const RATE = 24_000
 export const FRAME_SAMPLES = 960 // 40 ms, mono, little-endian PCM16
-export const modes = ['pair', 'pocket', 'text'] as const
+export const modes = ['pocket', 'text'] as const
 export type Mode = typeof modes[number]
 export type DeviceRole = 'host' | 'guest'
 export type Side = 0 | 1
 // Language order is always [me, them], regardless of which device plays it.
-export const listenerSide = (mode: Mode): Side => mode === 'pocket' ? 0 : 1
-export const hostSide = (mode: Mode): Side => mode === 'pocket' ? 1 : 0
+export const listenerSide = 0
+export const hostSide = 1
 export type Pair = [Language, Language]
 export const sidelist = [0, 1] as const
 export type Config = { pair: Pair, mode: Mode }

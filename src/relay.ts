@@ -3,7 +3,7 @@ import type { Problem } from '../shared/protocol'
 
 type Callbacks = {
   paired(): void
-  away?(): void
+  away(): void
   silence?(): void
   data(payload: string | ArrayBuffer): void
   fail(code: Problem): void
@@ -31,7 +31,6 @@ export class ListenerRelay {
   }
 
   private away() {
-    if (!this.callbacks.away) return this.callbacks.fail('missingPeer')
     if (this.connected) {
       this.connected = false
       this.backlog.length = 0
@@ -78,8 +77,7 @@ export class ListenerRelay {
       if (event.code === 1008) return this.callbacks.fail('invalid')
       if (event.reason === 'rotate') return this.connect()
       this.failures++
-      if (this.callbacks.away) this.away()
-      else if (this.failures > 3) return this.callbacks.fail('missingPeer')
+      this.away()
       window.setTimeout(() => this.connect(), Math.min(4000, 280 * this.failures))
     }
   }

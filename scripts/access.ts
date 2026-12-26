@@ -23,6 +23,6 @@ h1,p{margin:0}p{color:#536178;margin:10px 0}img{width:min(315px,100%);margin:aut
 <main><h1>Hi There</h1><p>扫码打开应用，使用 Google 账号登录。</p>
 <a href="${url}" rel="noreferrer"><img src="data:image/png;base64,${image.toString('base64')}" alt="应用二维码">打开 Hi There</a>
 <p>用 iPhone 相机扫码，在 Safari 中打开。</p>
-<small>给对方看应用里「双机收听」的二维码。<br>对方扫码即可加入，无需设置。</small></main></html>`,{mode:0o600})
+<small>口袋同传请用自己的另一台设备扫描配对码。<br>只有一台手机时，可选择「仅看字幕」。</small></main></html>`,{mode:0o600})
 for (const path of [file,html]) chmodSync(path,0o600)
 console.log('Public app QR and link saved in .local.')

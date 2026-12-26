@@ -153,7 +153,6 @@ svg { display: block; flex-shrink: 0 }
 .phone-mini.tint-1 { margin: 0 9% 0 0; transform: rotate(9deg) }
 .island { position: absolute; top: 4%; width: 33%; height: 5%; background: var(--ink); border-radius: 40px }
 .phone-wave { display: grid; place-items: center; margin-bottom: 12%; width: 65%; height: 24%; color: var(--tint) }
-.phone-wave .bars { width: 100%; height: 100%; gap: 3% }
 .phone-mini i { width: 53%; height: 3%; background: color-mix(in srgb, var(--tint) 38%, transparent); border-radius: 40px }
 .phone-mini i:last-child { width: 32% }
 .speech-art {
@@ -228,7 +227,6 @@ html:has(dialog[open]) { overflow: hidden }
 .invite { padding-top: 6px }
 .invite img { width: min(68%, 248px); border-radius: 18px; margin-top: 18px; background: white; padding: 6px; box-shadow: var(--shadow) }
 .invite .text-button { margin-top: 9px }
-.invite .primary { margin-top: 25px }
 .round-symbol { display: grid; place-items: center; width: 74px; height: 74px; margin: 12px auto 20px; background: var(--light-blue); color: var(--accent); border-radius: 50% }
 .error-view { gap: 16px; padding: 9px 0 4px }
 .error-view p { font-size: 16px; color: var(--muted); line-height: 1.65; margin: 0 8px 8px }
@@ -386,7 +384,6 @@ html:has(dialog[open]) { overflow: hidden }
   .status { gap: 5px; font-size: 15px }
   .status time { margin-left: 2px; font-size: 14px }
 }
-.live .unlock { margin: 10px auto 0; max-width: 490px }
 .guest-screen .text-button { width: auto; font-size: 16px }
 
 .sign-in { display: grid; gap: 16px; text-align: center }
