@@ -59,11 +59,11 @@ for (const engine of [webkit, chromium]) {
     })
     const { plain, front, quiet, loud, muted, stopped } = levels
     for (const side of [0, 1]) {
-      assert.ok(Math.abs(front.voice[side] - plain.voice[side]) < 4, 'placing the voice keeps its volume')
+      assert.ok(Math.abs(front.voice[side] - plain.voice[side]) < 2.5, `placing the voice keeps its volume ${front.voice}`)
       assert.ok(Math.abs(quiet.rest[side] + 41) < 1.5)
       assert.ok(Math.abs(loud.rest[side] + 26) < 1.5)
     }
-    assert.ok(Math.abs(front.voice[0] - front.voice[1]) < 2.5, 'the voice stays centred')
+    assert.ok(Math.abs(front.voice[0] - front.voice[1]) < 1.5, `the voice stays centred ${front.voice}`)
     assert.ok(front.finite && front.peak < 1)
     assert.equal(muted.peak, 0)
     assert.ok(stopped.rest[0] < -100)

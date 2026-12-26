@@ -60,18 +60,23 @@ export function maskingNoise(context: BaseAudioContext) {
 }
 
 // A small furnished room. Its reflections move the voice out of the head.
+// Seeded, so the voice has the same tone and balance on every connection.
 function room(context: BaseAudioContext) {
   const rate = context.sampleRate
   const buffer = context.createBuffer(2, Math.round(rate * 0.28), rate)
+  const soften = 1 - Math.exp(-2 * Math.PI * 3500 / rate)
+  let seed = 1
+  const random = () => (seed = seed * 48271 % 2147483647) / 2147483647 * 2 - 1
   for (let side = 0; side < 2; side++) {
     const out = buffer.getChannelData(side)
     let smooth = 0
     let energy = 0
     for (let i = Math.round(rate * (side ? 0.009 : 0.007)); i < out.length; i++) {
-      const t = i / rate
-      smooth += 0.35 * (Math.random() * 2 - 1 - smooth)
-      out[i] = smooth * Math.exp(-t / 0.045)
-      energy += out[i]! ** 2
+      const reflection = random() * Math.exp(-i / rate / 0.045)
+      smooth += soften * (reflection - smooth)
+      out[i] = smooth
+      // Measured before softening, which leaves the speech band at unit gain.
+      energy += reflection ** 2
     }
     const scale = 1 / Math.sqrt(energy)
     for (let i = 0; i < out.length; i++) out[i]! *= scale
