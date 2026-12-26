@@ -1,0 +1,16 @@
+{
+  "id": "/",
+  "name": "Hi There · 双人同传",
+  "short_name": "Hi There",
+  "description": "两人面对面的实时语音翻译",
+  "lang": "zh-Hans",
+  "display": "standalone",
+  "start_url": "/",
+  "scope": "/",
+  "background_color": "#f8faff",
+  "theme_color": "#f8faff",
+  "icons": [
+    { "src": "/icon-192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/icon-512.png", "type": "image/png", "sizes": "512x512", "purpose": "any maskable" }
+  ]
+}

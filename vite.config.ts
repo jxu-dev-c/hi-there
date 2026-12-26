@@ -1,0 +1,29 @@
+import { defineConfig } from 'vite'
+import react from '@vitejs/plugin-react'
+import type { Plugin } from 'vite'
+
+// A build-scoped offline shell. No API responses, mic buffers or user data in Cache Storage.
+const offline: Plugin = {
+  name: 'offline-shell',
+  apply: 'build',
+  enforce: 'post',
+  generateBundle(_opts, bundle) {
+    const list = ['/', '/icon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest',
+      ...Object.keys(bundle).filter(name => name.startsWith('assets/')).map(name => '/' + name)]
+    const id = 'hi-there-' + Date.now()
+    this.emitFile({ type: 'asset', fileName: 'sw.js', source: `
+const cacheName = ${JSON.stringify(id)}, shell = ${JSON.stringify(list)};
+self.addEventListener("install", e => e.waitUntil(caches.open(cacheName).then(c => c.addAll(shell))));
+self.addEventListener("activate", e => e.waitUntil((async () => {
+  for (const k of await caches.keys()) if (k.startsWith("hi-there-") && k !== cacheName) await caches.delete(k);
+  await self.clients.claim();
+})()));
+self.addEventListener("fetch", e => {
+  const url = new URL(e.request.url);
+  if (url.origin !== self.location.origin || e.request.method !== "GET" || !shell.includes(url.pathname)) return;
+  e.respondWith(caches.open(cacheName).then(async c => (await c.match(url.pathname)) || fetch(e.request)));
+});` })
+  },
+}
+
+export default defineConfig({ plugins: [react(), offline], build: { target: 'safari17', assetsInlineLimit: 0 } })

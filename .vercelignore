@@ -1,0 +1,16 @@
+.git
+.github
+.vercel
+.env*
+.local
+*.local
+*.log
+*.key
+*.pem
+*.cer
+node_modules
+coverage
+dist
+test-results
+playwright-report
+启动同传.command
