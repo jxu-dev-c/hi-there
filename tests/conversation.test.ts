@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { appendText, duration } from '../src/conversation'
 import { codes, validConfig } from '../shared/protocol'
-import { settings, problem } from '../server/live'
+import { settings, problem } from '../server/interpreter'
 
 test('validated language codes and fixed model protect the provider session', () => {
   for (const code of codes) {

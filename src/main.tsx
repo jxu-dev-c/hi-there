@@ -24,7 +24,7 @@ function App() {
   const active = stage === 'live' || stage === 'paused'
   return <>
     {active ? <Live {...props}/> : guest ? <Guest {...props}/> : <Home {...props}/>}
-    {loading ? <Sheet title={guest ? 'Hi There' : '准备同传'} close={cancel} compact><Loading {...props}/></Sheet>
+    {loading && !guest ? <Sheet title="准备同传"  close={cancel} compact><Loading {...props}/></Sheet>
       : state.issue && !guest ? <ErrorView {...props}/>
       : stage === 'authorize' ? <Sheet title="配对这台手机" close={cancel}><ClaimView {...props}/></Sheet>
       : view === 'route' ? <Sheet title="检查收听方式" close={close}>
@@ -36,10 +36,10 @@ function App() {
           }}>{mode === 'pair' ? '改用双机收听' : '改为仅看字幕'}</button>)}</div>}
       </Sheet>
       : stage === 'check' ? <Sheet title="确认左右声道" close={cancel}><CheckView {...props}/></Sheet>
-      : (stage === 'invite' || stage === 'paired') && !guest ? <Sheet title={stage === 'invite' ? '扫码加入收听' : '对方已加入'} close={cancel}><PairView {...props}/></Sheet>
+      : stage === 'invite' && !guest ? <Sheet title="扫码加入收听"  close={cancel}><PairView {...props}/></Sheet>
       : view === 'history' ? <Sheet title="对话记录" close={close}><HistoryView {...props}/></Sheet>
       : view === 'settings' ? <Sheet title="设置" close={close}><Settings {...props}/></Sheet>
-      : view === 'help' ? <Sheet title={guest ? 'Hi There' : '使用指南'} close={close}><Help mode={prefs.mode}/></Sheet>
+      : view === 'help' ? <Sheet title={guest ? 'Hi There' : '使用指南'} close={close}><Help mode={prefs.mode} cloud={state.status?.transport === 'webrtc'}/></Sheet>
       : typeof view === 'number' ? <LanguageSheet {...props} side={view} close={close}/> : null}
   </>
 }

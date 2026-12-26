@@ -164,9 +164,8 @@ test('a guest receives only their language and never opens the microphone', asyn
   try {
     await synthetic(guest,'deny')
     await guest.goto(url!)
-    await tap(guest,'Join')
-    await expect(page.getByText('对方已加入')).toBeVisible()
-    await tap(page,'开始同传')
+    // No tap on either device after the guest opens the invitation URL.
+    await expect(button(guest, 'Join')).toHaveCount(0)
     await expect(page.getByText('第一班火车七点半发车。你可以在车站买票。')).toBeVisible()
     await expect(guest.getByText('What time is the first train to the airport?')).toBeVisible()
     expect((await stats(page)).received[1]).toBe(0)
@@ -219,10 +218,10 @@ test('mono route cannot start split playback, fallback is accessible', async ({ 
 
 test('localized listener entry does not request any microphone or permission', async ({ page }) => {
   await synthetic(page,'deny')
-  const cases = [['ja','参加する'],['fr','Rejoindre'],['ar','انضمام'],['pt','Entrar']] as const
-  for (const [language, join] of cases) {
+  const cases = [['ja','通訳が終了しました'],['fr','Session terminée'],['ar','انتهت الجلسة'],['pt','Sessão encerrada']] as const
+  for (const [language, ended] of cases) {
     await page.goto('/#listen=example&lang=' + language)
-    await expect(button(page,join)).toBeVisible()
+    await expect(page.getByText(ended)).toBeVisible()
     expect(new URL(page.url()).hash).toBe('')
     expect((await stats(page)).opened).toBe(0)
     await page.goto('about:blank')

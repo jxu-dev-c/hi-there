@@ -20,7 +20,7 @@ export type Props = { session: Session, state: Snapshot, show: (view: View) => v
 const greetings = { zh: '你好', en: 'Hello', ja: 'こんにちは', ko: '안녕', fr: 'Salut', es: 'Hola', it: 'Ciao', de: 'Hallo', pt: 'Olá', hi: 'नमस्ते', ar: 'مرحبًا', tr: 'Merhaba' }
 const choices = {
   stereo: { label: '共用耳机', Icon: Headphones, sides: ['左耳', '右耳'], help: '共用一副立体声耳机，每人戴一只。' },
-  pair: { label: '双机收听', Icon: MonitorSmartphone, sides: ['我的手机', '对方手机'], help: '各用一部手机和自己的耳机，扫码连接。' },
+  pair: { label: '双机收听', Icon: MonitorSmartphone, sides: ['我的手机', '对方手机'], help: '各戴自己的耳机，对方扫码即开始同传。' },
   text: { label: '仅看字幕', Icon: MessageSquareText, sides: ['我方', '对方'], help: '把手机放在两人之间，面对面看译文。' },
 } as const
 export const sideLabel = (mode: Mode, i: Side) => choices[mode].sides[i]
@@ -173,13 +173,13 @@ export function Settings({ session, state, show }: Props) {
     <h3>语音与隐私</h3>
     <div className="rows"><div className="row"><Mark/>GPT-Live 1.2
       <small className="push">{state.status?.configured ? '已配置' : state.status ? '待配置' : '离线'}</small></div></div>
-    <p className="fine">语音经本地服务实时发送至 OpenAI。两路翻译同时计费，每分钟合计约 0.10 美元。暂停或结束会关闭两路连接。</p>
+    <p className="fine">{state.status?.transport === 'webrtc' ? '语音通过 WebRTC 直接发送至 OpenAI。' : '语音经本地服务实时发送至 OpenAI。'}两路翻译同时计费，每分钟合计约 0.10 美元。暂停或结束会关闭两路连接。</p>
     <p className="fine">本应用不保存录音，译文仅保留在本页。开始前请征得对方同意。重要信息请当面核实。</p>
     <div className="version">Hi There　1.0</div>
   </>
 }
 
-export function Help({ mode }: { mode: Mode }) {
+export function Help({ mode, cloud }: { mode: Mode, cloud?: boolean }) {
   return <div className="guide">
     {mode === 'stereo' && <>
       <h3>1　按语言分配左右耳</h3><p>每个人戴上自己听懂的语言对应的耳机。用中间的箭头可以互换左右耳。</p>
@@ -187,8 +187,8 @@ export function Help({ mode }: { mode: Mode }) {
       <h3>3　把手机放在两人中间</h3><p>优先使用 iPhone 内置麦克风。蓝牙通话模式可能合并左右声道，可改用有线立体声耳机或双机收听。</p>
     </>}
     {mode === 'pair' && <>
-      <h3>1　两台手机分别连接耳机</h3><p>两台手机和 Mac 连接同一 Wi-Fi。初次使用请在 Mac 打开本地连接页，为两台手机配置 HTTPS。</p>
-      <h3>2　对方扫码加入</h3><p>选择各自的语言，点击「连接另一台手机」。对方用相机扫描二维码，在浏览器中轻触加入，无需配对码或 API 密钥。</p>
+      <h3>1　两台手机分别连接耳机</h3><p>{cloud ? '建议两台手机连接同一 Wi-Fi。主手机负责收音，另一台只收听自己的译文。' : '两台手机和 Mac 连接同一 Wi-Fi。初次使用请在 Mac 打开本地连接页，为两台手机配置 HTTPS。'}</p>
+      <h3>2　对方扫码加入</h3><p>选择各自的语言，点击「连接另一台手机」。对方用相机扫码打开链接，自动进入同传。若系统阻止声音播放，轻点一次即可收听。</p>
       <h3>3　使用主手机收音</h3><p>主手机放在两人中间。翻译分别发送到各自的手机，另一台手机不采集声音。</p>
     </>}
     {mode === 'text' && <>
@@ -276,29 +276,24 @@ export function CheckView({ state, session, show }: Props) {
   </div>
 }
 
-export function PairView({ state, session }: Props) {
+export function PairView({ state }: Props) {
   const [copied, setCopied] = useState(false)
   const invite = state.invite
+  if (!invite) return null
   return <div className="invite">
-    {invite ? <>
-      <p className="intro">请对方用另一部手机扫码，戴上自己的耳机。</p>
+      <p className="intro">请对方扫码，打开链接即开始同传。</p>
       <img src={invite.qr} alt="另一台手机的单次收听二维码"/>
-      <p className="fine">同一 Wi-Fi · 3 分钟内有效 · 等待对方加入</p>
+      <p className="fine">仅限一人 · 3 分钟内有效</p>
       <button className="text-button" onClick={async () => {
         try {
           if (navigator.share) await navigator.share({ title: 'Hi There', url: invite.url })
           else { await navigator.clipboard.writeText(invite.url); setCopied(true) }
         } catch { /* Native share was cancelled. */ }
       }}><Share size={17}/>{copied ? '已复制' : typeof navigator.share === "function" ? '分享收听链接' : '复制收听链接'}</button>
-    </> : <>
-      <div className="round-symbol"><Check size={35}/></div>
-      <p className="intro">这台手机播报{languages[state.prefs.pair[0]].name}，另一台播报{languages[state.prefs.pair[1]].name}。请将这台手机放在两人中间。</p>
-      <button className="primary" onClick={() => session.startPair()}><Mic size={22}/>开始同传</button>
-    </>}
   </div>
 }
 
-export function ClaimView({ session }: Props) {
+export function ClaimView({ state, session }: Props) {
   const [pin, setPin] = useState('')
   const [message, setMessage] = useState('')
   const [pending, setPending] = useState(false)
@@ -311,7 +306,7 @@ export function ClaimView({ session }: Props) {
     } catch { setMessage('连接中断，请确认 Mac 在线。') }
     finally { setPending(false) }
   }}>
-    <p className="intro">请输入 Mac 连接页显示的 8 位配对码。手机上无需输入 OpenAI 密钥。</p>
+    <p className="intro">{state.status?.transport === 'webrtc' ? '请扫描私人测试二维码，或输入配套的 8 位测试码。无需输入 OpenAI 密钥。' : '请输入 Mac 连接页显示的 8 位配对码。手机上无需输入 OpenAI 密钥。'}</p>
     <input type="text" aria-label="配对码" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={pin}
       onChange={e => { setMessage(''); setPin(e.target.value.replace(/\D/g, '')) }} placeholder="00000000" />
     {message && <p className="error-text" role="alert">{message}</p>}
@@ -321,7 +316,11 @@ export function ClaimView({ session }: Props) {
 
 export function ErrorView({ state, session }: Props) {
   if (!state.issue) return null
-  const [heading, detail] = issueText[state.issue]
+  const [heading, base] = issueText[state.issue]
+  const online = state.status?.transport === 'webrtc'
+  const detail = online && state.issue === 'offline' ? '请确认网络畅通，并允许 WebRTC 音频连接。换一个网络后可重试。'
+    : online && state.issue === 'key' ? '请检查 Vercel 生产环境的语音配置。'
+    : online && state.issue === 'missingPeer' ? '两路翻译已停止。请将两台手机连接同一 Wi-Fi，保持页面在前台，重新扫码。' : base
   return <Sheet title={heading} close={() => session.dismiss()} compact>
     <div className="error-view" role="alert"><AlertCircle className="warm" size={36}/><p>{detail}</p>
       <button className="secondary" onClick={() => session.dismiss()}>知道了</button></div>

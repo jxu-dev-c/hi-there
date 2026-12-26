@@ -1,3 +1,4 @@
+import { CloudLink } from './cloud'
 import { AudioEngine, AudioIssue, rms } from './audio'
 import type { Levels, Microphone } from './audio'
 import { appendText, readPreferences } from './conversation'
@@ -7,7 +8,7 @@ import type { Control, Mode, Pair, Problem, Side, Update } from '../shared/proto
 
 export type Stage = 'idle' | 'authorize' | 'opening' | 'check' | 'invite' | 'paired' | 'connecting'
   | 'live' | 'paused' | 'guest' | 'left'
-type Status = { authorized: boolean, configured: boolean, pairing: boolean, local: boolean }
+type Status = { transport?: 'webrtc', authorized: boolean, configured: boolean, pairing: boolean, local: boolean }
 type Invite = { url: string, qr: string }
 interface State {
   stage: Stage
@@ -15,6 +16,7 @@ interface State {
   status?: Status
   issue?: Problem
   guest: boolean
+  needsTap: boolean
   invite?: Invite
   speaking?: Side
   tested: number
@@ -30,6 +32,8 @@ interface State {
 }
 
 export class Session {
+  private activation = new URLSearchParams(location.hash.slice(1)).get('activate')
+  private cloud?: CloudLink
   private ticket = new URLSearchParams(location.hash.slice(1)).get('listen')
   private state: State
   private listeners = new Set<() => void>()
@@ -56,6 +60,7 @@ export class Session {
 
   constructor() {
     const prefs = { ...readPreferences() }
+    if (this.activation) history.replaceState(null, '', location.pathname)
     if (this.ticket) {
       const code = new URLSearchParams(location.hash.slice(1)).get('lang')
       prefs.pair = ['zh', isLanguage(code) ? code : 'en']
@@ -64,7 +69,7 @@ export class Session {
       prefs.mode = 'pair'
     }
     this.state = {
-      prefs, guest: !!this.ticket, stage: this.ticket ? 'guest' : 'idle',
+      prefs, guest: !!this.ticket, needsTap: false, stage: this.ticket ? 'guest' : 'idle',
       input: 0, output: [0, 0], seconds: 0, linePair: prefs.pair, lines: [],
       tested: 0, stereo: true, microphones: [], selected: '', review: false,
     }
@@ -79,7 +84,16 @@ export class Session {
     for (const listener of this.listeners) listener()
   }
   mount() {
-    void this.status()
+    if (this.ticket) {
+      // Enter the room immediately from the scanned URL. Do not await a Play gesture.
+      void this.begin()
+    } else if (this.activation) {
+      const token = this.activation
+      this.activation = null
+      void this.authorize(token).then(code => {
+        if (code !== 204) { void this.status(); this.set({ stage: 'authorize' }) }
+      }).catch(() => this.problem('offline'))
+    } else void this.status()
     document.addEventListener('visibilitychange', this.onHide)
     navigator.mediaDevices?.addEventListener('devicechange', this.forgetRoute)
     window.addEventListener('pagehide', this.onHide)
@@ -104,7 +118,7 @@ export class Session {
     if (this.state.stage === 'live') this.pause('hidden')
     else this.problem('hidden')
   }
-  private onOffline = () => { if (this.socket) this.problem('offline') }
+  private onOffline = () => { if (this.socket || this.cloud) this.problem('offline') }
   private onOnline = () => { void this.status() }
   private async status() {
     try {
@@ -116,10 +130,9 @@ export class Session {
   async authorize(pin: string) {
     const r = await fetch('/api/pair', { method: 'POST', body: pin, signal: AbortSignal.timeout(6000) })
     if (r.ok) {
-      this.set({ stage: this.continuing ? 'paused' : 'idle', issue: undefined, status: {
-        authorized: true, configured: this.state.status?.configured ?? true, pairing: true, local: false,
-      } })
-      void this.status()
+      await this.status()
+      if (!this.state.status?.authorized) return 401
+      if (this.state.stage === 'authorize') this.set({ stage: this.continuing ? 'paused' : 'idle', issue: undefined })
     }
     return r.status
   }
@@ -159,12 +172,16 @@ export class Session {
         if (this.socket.bufferedAmount > 64000) return this.problem('slow')
         this.socket.send(frame)
       },
+      blocked: needsTap => {
+        if (generation === this.generation) this.set({ needsTap })
+      },
       interrupt: code => {
         if (generation === this.generation) this.problem(code)
       },
     })
     try {
       await engine.open(mode, prefs.volumes, guest, prefs.mic)
+      if (!this.state.status && !test) await this.status()
       if (generation !== this.generation) return
       this.set({ microphones: engine.devices, selected: engine.selected, stereo: !!engine.bus?.stereo })
       if (guest) return this.connect('pair')
@@ -175,7 +192,7 @@ export class Session {
         }
         this.set({ stage: 'check' })
         if (engine.bus?.stereo) this.sequence()
-      } else if (resume && this.socket?.readyState === WebSocket.OPEN) this.startLive()
+      } else if (resume && (this.cloud || this.socket?.readyState === WebSocket.OPEN)) this.startLive()
       else this.connect(mode)
     } catch (err) {
       if (generation === this.generation) this.problem(err instanceof AudioIssue ? err.code : 'audio')
@@ -232,6 +249,7 @@ export class Session {
   }
   isTest() { return this.testOnly }
   private startLive() {
+    if (this.cloud && this.engine) return void this.cloud.start(this.engine)
     if (this.socket?.readyState === WebSocket.OPEN) {
       this.set({ stage: 'connecting', issue: undefined })
       this.send({ type: 'start' })
@@ -240,7 +258,19 @@ export class Session {
   private connect(mode: Mode) {
     this.disconnect()
     this.set({ stage: 'connecting' })
-    const { prefs, guest } = this.state
+    const { prefs, guest, status } = this.state
+    if (status?.transport === 'webrtc' && this.engine) {
+      if (!window.RTCPeerConnection) return this.problem('audio')
+      const link: CloudLink = new CloudLink({ mode, pair: prefs.pair }, this.ticket, {
+        event: msg => { if (this.cloud === link) this.event(msg) },
+        play: (side, frame) => {
+          if (this.cloud === link && this.active) this.play(side, new Int16Array(frame))
+        },
+      })
+      this.cloud = link
+      return link.open(this.engine)
+    }
+    if (!status) return this.problem('offline')
     const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
     const socket = this.socket = new WebSocket(proto + '//' + location.host + '/api/live')
     socket.binaryType = 'arraybuffer'
@@ -265,14 +295,18 @@ export class Session {
         const side = new DataView(data).getUint16(0, true) as Side
         if (side !== 0 && side !== 1) return
         if (mode === 'text' || (mode === 'pair' && side !== (guest ? 1 : 0))) return
-        const pcm = new Int16Array(data, 2)
-        this.out[side] = Math.max(this.out[side], rms(pcm))
-        if (guest) this.meter(0)
-        try { this.engine?.bus?.play(side, pcm) } catch { this.problem('slow') }
+        this.play(side, new Int16Array(data, 2))
       } else {
         try { this.event(JSON.parse(data)) } catch { this.problem('invalid') }
       }
     }
+  }
+  unlock() { this.engine?.unlock() }
+  private play(side: Side, pcm: Int16Array) {
+    if (this.state.guest && !this.engine?.canPlay) return
+    this.out[side] = Math.max(this.out[side], rms(pcm))
+    if (this.state.guest) this.meter(0)
+    try { this.engine?.bus?.play(side, pcm) } catch { this.problem('slow') }
   }
   private send(message: Control) {
     if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message))
@@ -287,6 +321,7 @@ export class Session {
       case 'paired':
         clearTimeout(this.readyTimer)
         this.set({ stage: 'paired', invite: undefined, prefs: { ...prefs, pair: msg.pair } })
+        if (!guest) this.startLive()
         break
       case 'connecting':
         if (this.engine) this.set({ stage: 'connecting' })
@@ -321,9 +356,6 @@ export class Session {
         break
     }
   }
-  startPair() {
-    if (!this.state.guest && this.state.stage === 'paired') this.startLive()
-  }
   private seconds() {
     return Math.floor((this.elapsed + (this.active ? Date.now() - this.since : 0)) / 1000)
   }
@@ -341,6 +373,7 @@ export class Session {
   }
   pause(reason?: Problem) {
     if (!this.active && this.state.stage !== 'connecting') return
+    this.cloud?.pause()
     this.send({ type: 'pause' })
     this.pauseLocal(reason)
   }
@@ -363,6 +396,8 @@ export class Session {
     this.keepAwake()
   }
   private disconnect() {
+    this.cloud?.close()
+    this.cloud = undefined
     clearInterval(this.heartbeat)
     clearTimeout(this.readyTimer)
     const socket = this.socket

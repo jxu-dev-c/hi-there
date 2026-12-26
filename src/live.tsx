@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpDown, Check, Headphones, History, LoaderCircle, Pause, Play, Settings2, Square, X, Volume2, VolumeX, ArrowDown } from 'lucide-react'
+import { ArrowUpDown, Headphones, History, LoaderCircle, Pause, Play, Settings2, Square, X, Volume2, VolumeX, ArrowDown } from 'lucide-react'
 import { languages } from '../shared/protocol'
 import type { Side } from '../shared/protocol'
 import { Brand, IconButton, sideLabel } from './ui'
@@ -12,6 +12,18 @@ const waiting = {
   zh: '等待对方说话…', en: 'Waiting for speech…', ja: '相手の話を待っています…', ko: '상대방의 말을 기다리는 중…',
   fr: 'En attente de parole…', es: 'Esperando a que hablen…', it: 'In attesa di una voce…', de: 'Warte auf Sprache…',
   pt: 'Aguardando fala…', hi: 'बोलने की प्रतीक्षा है…', ar: 'في انتظار الكلام…', tr: 'Konuşma bekleniyor…',
+}
+
+const playLabel = {
+  zh: '轻点收听', en: 'Tap to listen', ja: 'タップして聞く', ko: '탭하여 듣기',
+  fr: 'Toucher pour écouter', es: 'Toca para escuchar', de: 'Zum Hören tippen', it: 'Tocca per ascoltare',
+  pt: 'Toque para ouvir', hi: 'सुनने के लिए टैप करें', ar: 'اضغط للاستماع', tr: 'Dinlemek için dokun',
+}
+
+function GuestSound({ state, session }: Pick<Props, 'state' | 'session'>) {
+  if (!state.needsTap) return null
+  return <button className="primary unlock" onClick={() => session.unlock()}>
+    <Volume2 size={23}/>{playLabel[state.prefs.pair[1]]}</button>
 }
 
 function Viewport({ state, side, flipped = false }: { state: Snapshot, side: Side, flipped?: boolean }) {
@@ -69,6 +81,7 @@ export function Live({ session, state, show }: Props) {
         <Viewport state={state} side={0}/>
       </>}
     </div>
+    {guest && <GuestSound state={state} session={session}/>}
     {single && <p className="solo-status">{guest ? copy.mutedMic : '对方已连接 · 使用这台手机收音'}</p>}
     <div className="live-actions">
       {!guest ? <button className={active ? 'secondary pause' : 'primary'} onClick={() => {
@@ -89,13 +102,15 @@ export function Guest({ session, state }: Props) {
   return <main className="guest-screen" lang={languages[language].tag}>
     <header className="topbar"><Brand/></header>
     <div className="guest-center" dir={language === 'ar' ? 'rtl' : 'ltr'}>
-      <div className="round-symbol">{stage === 'paired' ? <Check size={38}/> : <Headphones size={38}/>}</div>
-      {stage === 'paired' ? <><h2>{languages[language].local}</h2>
-        <p>{copy.waiting}</p>
-        <button className="secondary" onClick={() => session.end(false)}>{copy.leave}</button></> :
-        stage === 'left' ? <><h2>{copy.ended}</h2><p>{copy.again}</p></> :
-        <><h2>{copy.title}</h2><p>{copy.instruction}</p>
-          <button className="primary" onClick={() => void session.begin()}><Headphones size={22}/>{copy.join}</button></>}
+      <div className="round-symbol"><Headphones size={38}/></div>
+      {stage === 'left' ? <><h2>{copy.ended}</h2><p>{copy.again}</p></> :
+        <>
+          <h2>{languages[language].local}</h2>
+          <p role="status">{stage === 'paired' ? copy.waiting : copy.connecting}</p>
+          <GuestSound state={state} session={session}/>
+          <p className="muted">{copy.mutedMic}</p>
+          <button className="text-button" onClick={() => session.end(false)}>{copy.leave}</button>
+        </>}
     </div>
   </main>
 }

@@ -96,12 +96,14 @@ export type Microphone = { id: string, name: string }
 interface AudioHooks {
   frame: (data: ArrayBuffer, level: number) => void
   interrupt: (code: Problem) => void
+  blocked: (needsGesture: boolean) => void
 }
 
 export class AudioEngine {
   private ctx?: AudioContext
   private stream?: MediaStream
-  private capture?: AudioWorkletNode
+  private captures: AudioWorkletNode[] = []
+  private sinks: HTMLAudioElement[] = []
   private closed = false
   private guarding = false
   private deviceTimer?: number
@@ -124,6 +126,19 @@ export class AudioEngine {
     unlock.buffer = context.createBuffer(1, 1, context.sampleRate)
     unlock.connect(context.destination)
     unlock.start()
+    // Joining is independent of autoplay. A suspended context must never
+    // block captions or make a listener authorize a microphone.
+    if (guest) {
+      const report = () => {
+        if (!this.closed) this.hooks.blocked(context.state !== 'running')
+      }
+      context.onstatechange = report
+      void resume.then(report, report)
+      window.setTimeout(report, 220)
+      this.guarding = true
+      navigator.mediaDevices?.addEventListener('devicechange', this.routeChanged)
+      return
+    }
     await resume
     if (this.closed) return
     if (!guest) {
@@ -132,19 +147,7 @@ export class AudioEngine {
       if (this.closed || !this.stream) return
       await context.audioWorklet.addModule(workletUrl)
       if (this.closed) return
-      const source = context.createMediaStreamSource(this.stream)
-      const capture = this.capture = new AudioWorkletNode(context, 'mic-pcm', {
-        channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1],
-        processorOptions: { rate: RATE, samples: FRAME_SAMPLES },
-      })
-      capture.onprocessorerror = () => this.interrupted('mic')
-      capture.port.onmessage = ({ data }) => {
-        if (!this.closed) this.hooks.frame(data, rms(new Int16Array(data)))
-      }
-      source.connect(capture)
-      const silent = context.createGain()
-      silent.gain.value = 0
-      capture.connect(silent).connect(context.destination)
+      this.readPcm(this.stream, data => this.hooks.frame(data, rms(new Int16Array(data))))
       const track = this.stream.getAudioTracks()[0]!
       track.onended = () => this.interrupted('mic')
       track.onmute = () => { this.mutedTimer = window.setTimeout(() => this.interrupted('interrupted'), 1400) }
@@ -157,6 +160,44 @@ export class AudioEngine {
       if (context.state !== 'running') this.interrupted('interrupted')
     }
     navigator.mediaDevices?.addEventListener('devicechange', this.routeChanged)
+  }
+
+  get canPlay() { return this.ctx?.state === 'running' }
+
+  unlock() {
+    if (!this.ctx || this.closed) return
+    void this.ctx.resume().then(() => this.hooks.blocked(!this.canPlay)).catch(() => this.hooks.blocked(true))
+  }
+
+  get microphoneTrack() { return this.stream?.getAudioTracks()[0] }
+
+  // A muted media sink lets Chromium decode remote RTC tracks without sending
+  // them to its default output. The only audible path is the tested OutputBus.
+  receive(track: MediaStreamTrack, frame: (pcm: ArrayBuffer) => void) {
+    if (this.closed) return
+    const stream = new MediaStream([track])
+    const sink = new Audio()
+    sink.muted = true
+    sink.srcObject = stream
+    this.sinks.push(sink)
+    void sink.play().catch(() => {})
+    this.readPcm(stream, frame)
+  }
+
+  private readPcm(stream: MediaStream, frame: (data: ArrayBuffer) => void) {
+    const context = this.ctx!
+    const source = context.createMediaStreamSource(stream)
+    const capture = new AudioWorkletNode(context, 'mic-pcm', {
+      channelCount: 1, channelCountMode: 'explicit', outputChannelCount: [1],
+      processorOptions: { rate: RATE, samples: FRAME_SAMPLES },
+    })
+    this.captures.push(capture)
+    capture.onprocessorerror = () => this.interrupted('mic')
+    capture.port.onmessage = ({ data }) => { if (!this.closed) frame(data) }
+    source.connect(capture)
+    const silent = context.createGain()
+    silent.gain.value = 0
+    capture.connect(silent).connect(context.destination)
   }
 
   private async microphone(id: string) {
@@ -218,10 +259,11 @@ export class AudioEngine {
     clearTimeout(this.deviceTimer)
     clearTimeout(this.mutedTimer)
     navigator.mediaDevices?.removeEventListener('devicechange', this.routeChanged)
-    if (this.capture) {
-      this.capture.port.close()
-      this.capture.disconnect()
+    for (const capture of this.captures) {
+      capture.port.close()
+      capture.disconnect()
     }
+    for (const sink of this.sinks) { sink.pause(); sink.srcObject = null }
     this.stream?.getTracks().forEach(track => track.stop())
     this.bus?.clear()
     void this.ctx?.close().catch(() => {})
