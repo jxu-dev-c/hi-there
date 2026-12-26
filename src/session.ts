@@ -86,9 +86,10 @@ export class Session {
     // A camera or shared link may reuse the open tab and change only its fragment.
     const onInvite = () => {
       const params = new URLSearchParams(location.hash.slice(1))
-      if (['idle', 'roles', 'invite', 'left'].includes(this.state.stage) && params.has('listen')) location.reload()
+      if (['idle', 'roles', 'invite', 'left'].includes(this.state.stage) && params.get('listen')) location.reload()
     }
     window.addEventListener('hashchange', onInvite)
+    onInvite() // The navigation may have occurred between construction and mount.
     window.addEventListener('pagehide', this.onHide)
     window.addEventListener('offline', this.onOffline)
     window.addEventListener('online', this.onOnline)
