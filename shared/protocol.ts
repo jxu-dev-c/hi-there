@@ -44,7 +44,7 @@ export type Update =
   | { type: 'invite', url: string, qr: string, needsOwner: boolean }
   | { type: 'paired', pair: Pair, role: DeviceRole }
   | { type: 'ready', pair: Pair }
-  | { type: 'headphones' | 'paused' | 'connecting' | 'ended' }
+  | { type: 'headphones' | 'recheck' | 'standby' | 'away' | 'check' | 'paused' | 'connecting' | 'ended' }
   | { type: 'caption', side: Side, delta: string, start: number, end: number }
   | { type: 'source', side: 'mic', delta: string, start: number, end: number }
   | { type: 'error', code: Problem }

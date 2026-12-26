@@ -68,7 +68,7 @@ function CallActions({ session, state }: Pick<Props, 'session' | 'state'>) {
       }}>{active ? <><Pause fill="currentColor" size={18}/>{copy.pause}</> : <><Play size={19} fill="currentColor"/>{resume}</>}</button>
         : active ? <button className="secondary" onClick={() => session.pause()}><Pause size={18}/>{copy.pause}</button> :
           <span className="muted">{copy.waiting}</span>}
-      <button className="stop" onClick={() => session.end()}><Square size={15} fill="currentColor"/>{guest ? copy.leave : end}</button>
+      <button className="stop" onClick={() => session.finish()}><Square size={15} fill="currentColor"/>{guest ? copy.leave : end}</button>
     </div>
   )
 }
@@ -116,28 +116,31 @@ function PocketGuest({ session, state }: Pick<Props, 'session' | 'state'>) {
     <header className="topbar"><Brand/></header>
     <div className="guest-center" aria-live="polite">
       <div className="round-symbol"><Headphones size={38}/></div>
-      {stage === 'left' ? <>
+      {stage === 'waiting' ? <>
+        <h2>已配对，等待收音机</h2>
+        <p>在收音机上打开同一站点，连接会自动恢复。</p>
+      </> : stage === 'left' ? <>
         <h2>{issue ? issueText[issue][0] : '收听已结束'}</h2>
         <p>{issue ? issueText[issue][1] : '如需再次收听，请重新扫描主机上的二维码。'}</p>
         <button className="text-button" onClick={() => location.reload()}>返回首页</button>
       </> : stage === 'paired' || stage === 'testing' ? <>
-        <h2>把耳机连到这台设备</h2>
-        <p>这里是你的口袋机。戴好耳机后，轻点下方按钮播放提示音。</p>
+        <h2>{issue ? issueText[issue][0] : '把耳机连到这台设备'}</h2>
+        <p>{issue ? '配对已保留。请检查耳机连接，再试一次。' : '这里是你的口袋机。戴好耳机后，轻点下方按钮播放提示音。'}</p>
         <button className="primary" disabled={stage === 'testing'} onClick={() => void session.testHeadphones()}>
           <Volume2 size={21}/>{stage === 'testing' ? '正在试音…' : '播放提示音'}
         </button>
       </> : stage === 'tested' ? <>
         <h2>声音只从耳机传出吗？</h2>
         <p>蓝牙断开时系统可能切到外放。请在摘下耳机前暂停同传。</p>
-        {session.authorizesMic && <p className="fine">确认后，另一台设备可以启动本次计费同传。</p>}
+        {session.authorizesMic && <p className="fine">确认后，已配对的收音机可以启动计费同传。</p>}
         <button className="primary" onClick={() => void session.confirmHeadphones()}>我在耳机里听到了</button>
         <button className="text-button" onClick={() => void session.testHeadphones()}>再听一次</button>
       </> : stage === 'armed' ? <>
         <h2>搞定！可以熄屏了</h2>
         <p>保持蓝牙耳机连接，把这台设备放进口袋。<br/>在收音机上选语言，点 Start 即可。</p>
-        <p className="fine">若锁屏后声音中断，请保持亮屏。</p>
+        <p className="fine">待机保持连接，不开麦、不计费。</p>
       </> : <h2>正在连接…</h2>}
-      {stage !== 'left' && <button className="text-button muted" onClick={() => session.end()}>离开</button>}
+      {stage !== 'left' && <button className="text-button muted" onClick={() => session.end()}>解除配对</button>}
     </div>
   </main>
 }

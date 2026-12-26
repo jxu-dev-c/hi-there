@@ -416,7 +416,11 @@ test('pocket setup pairs before language selection and sends only my audio and c
     expect((await stats(guest)).peak).toBeLessThan(0.06)
     expect(await stats(guest)).toMatchObject({ opened: 0, frames: 0 })
     expect(await stats(page)).toMatchObject({ opened: 1, active: 1, frames: 1, echoCancellation: true })
-    await page.evaluate(() => window.dispatchEvent(new Event('pagehide')))
+    await page.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true, configurable: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      Object.defineProperty(document, 'hidden', { value: false })
+    })
     await expect(page.getByText('切到后台，已暂停')).toBeVisible()
     expect((await stats(page)).active).toBe(0)
     await tap(page, '知道了')
@@ -424,14 +428,16 @@ test('pocket setup pairs before language selection and sends only my audio and c
     await expect(button(guest, 'Pause')).toBeVisible()
     await guest.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')))
     await expect(guest.getByText('音频被中断')).toBeVisible()
-    await expect(page.getByText('另一台设备已离开')).toBeVisible()
+    await expect(page.getByText('在口袋机上试音')).toBeVisible()
     expect((await stats(page)).active).toBe(0)
-    await tap(page, '知道了')
-    await expect(button(page, '我有两台设备')).toBeVisible()
+    await tap(guest, '播放提示音')
+    await tap(guest, '我在耳机里听到了')
+    await expect(menu(page, 'I speak')).toHaveValue('fr')
+    await expect(button(page, 'Start')).toBeVisible()
   } finally { await guest.close() }
 })
 
-test('pocket links can be redeemed inside the installed app and pagehide ends the pairing', async ({ page, browser, baseURL }) => {
+test('pocket links can be redeemed inside the installed app and reloading retains the pairing', async ({ page, browser, baseURL }) => {
   await synthetic(page)
   await page.setViewportSize({ width: 320, height: 568 })
   const url = await pocketInvite(page)
@@ -449,10 +455,24 @@ test('pocket links can be redeemed inside the installed app and pagehide ends th
     await tap(guest, '加入')
     await expect(button(guest, '播放提示音')).toBeVisible()
     await expect(page.getByText('在口袋机上试音')).toBeVisible()
-    await guest.evaluate(() => window.dispatchEvent(new Event('pagehide')))
-    await expect(page.getByText('另一台设备已离开')).toBeVisible()
+    await guest.reload()
+    await tap(guest, '播放提示音')
+    await tap(guest, '我在耳机里听到了')
+    await expect(button(page, 'Start')).toBeVisible()
+    await menu(page, 'You speak').selectOption('fr')
+    await page.reload()
+    await expect(menu(page, 'You speak')).toHaveValue('fr')
+    await chooseMode(page, '仅看字幕')
+    await chooseMode(page, '口袋同传')
+    await expect(menu(page, 'You speak')).toHaveValue('fr')
+    await page.evaluate(() => window.dispatchEvent(new Event('offline')))
+    await expect(page.getByText('已配对，等待口袋机')).toBeVisible()
+    await page.evaluate(() => window.dispatchEvent(new Event('online')))
+    await expect(menu(page, 'You speak')).toHaveValue('fr')
     expect(await stats(page)).toMatchObject({ opened: 0, frames: 0 })
-    await tap(page, '知道了')
+    await tap(guest, '解除配对')
+    await expect(button(page, '我有两台设备')).toBeVisible()
+    await page.reload()
     await tap(page, '只有一台，改用字幕')
     await expect(page.locator('.mode-text')).toBeVisible()
   } finally { await guest.close() }
@@ -539,7 +559,8 @@ test('the initiating phone can play in a pocket while the scanning phone capture
     await tap(mic, '继续同传')
     await expect(button(page, '暂停')).toBeVisible()
     await tap(mic, '结束')
-    await expect(button(page, '我有两台设备')).toBeVisible()
+    await expect(button(mic, 'Start')).toBeVisible()
+    await expect(page.getByText('搞定！可以熄屏了')).toBeVisible()
     expect((await stats(mic)).active).toBe(0)
   } finally { await mic.close() }
 })
@@ -564,7 +585,50 @@ for (const role of ['口袋机', '收音机']) {
       await expect(pocket.getByText(/第一班火车/)).toBeVisible()
       expect(await stats(pocket)).toMatchObject({ opened: 0, frames: 0 })
       await tap(mic, '结束')
-      await expect(button(page, '我有两台设备')).toBeVisible()
+      await expect(button(mic, 'Start')).toBeVisible()
+      await expect(pocket.getByText('搞定！可以熄屏了')).toBeVisible()
     } finally { await scanner.close() }
   })
 }
+
+test('pocket standby stays paired before Start with a hidden listener and no browser intervals', async ({ page, browser }) => {
+  test.setTimeout(55_000)
+  await synthetic(page, 'direction')
+  const url = await pocketInvite(page)
+  const pocket = await browser.newPage()
+  try {
+    await synthetic(pocket, 'deny')
+    await pocket.addInitScript(() => {
+      const interval = window.setInterval.bind(window)
+      // Simulate iOS throttling JS timers. The relay still has its normal
+      // 17-second heartbeat limit. Neither phone has started translation.
+      window.setInterval = ((fn: TimerHandler, ms: number) => interval(() => {
+        if (!document.hidden && typeof fn === 'function') fn()
+      }, ms)) as typeof window.setInterval
+    })
+    await pocket.goto(url)
+    await tap(pocket, '播放提示音')
+    await tap(pocket, '我在耳机里听到了')
+    await expect(button(page, 'Start')).toBeVisible()
+    await pocket.evaluate(() => {
+      Object.defineProperty(document, 'hidden', { value: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+    })
+    const before = await stats(pocket)
+    await page.waitForTimeout(31_000)
+    await expect(pocket.getByText('搞定！可以熄屏了')).toBeVisible()
+    await expect(menu(page, 'I speak')).toBeVisible()
+    expect(await stats(page)).toMatchObject({ opened: 0, frames: 0 })
+    const idle = await stats(pocket)
+    expect(idle).toMatchObject({ opened: 0, frames: 0, peak: 0 })
+    expect(idle.played - before.played).toBeGreaterThan(450)
+    expect(idle.relayed - before.relayed).toBeGreaterThan(450)
+    await tap(page, 'Start')
+    await expect(pocket.getByText(/第一班火车/)).toBeVisible()
+    await expect.poll(async () => (await stats(pocket)).peak).toBeGreaterThan(0.01)
+    await tap(page, '结束')
+    await expect(button(page, 'Start')).toBeVisible()
+    await expect(pocket.getByText('搞定！可以熄屏了')).toBeVisible()
+    expect((await stats(page)).active).toBe(0)
+  } finally { await pocket.close() }
+})

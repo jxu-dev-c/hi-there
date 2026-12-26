@@ -61,7 +61,7 @@ function PocketSetup(props: Props) {
   const { state, session } = props
   const scan = ['roles', 'invite', 'pairing'].includes(state.stage)
   const { role } = state
-  const paired = state.stage === 'paired'
+  const paired = state.stage === 'paired' || state.stage === 'waiting'
   return <div className="home-body pocket-setup" aria-live="polite">
     {scan ? <div className="scan-step">
       <div className="step-copy">
@@ -87,8 +87,10 @@ function PocketSetup(props: Props) {
       <div className="step-copy">
         {paired ? <>
           <span>口袋同传 · 2 / 2</span>
-          <h2>在口袋机上试音</h2>
-          <p>两台设备已配对。请按口袋机上的提示试音。<br/>试音完成后，这里会自动显示语言选项。</p>
+          {state.stage === 'waiting' ? <><h2>已配对，等待口袋机</h2>
+            <p>在口袋机上打开同一站点，连接会自动恢复。</p></> :
+            <><h2>在口袋机上试音</h2>
+              <p>两台设备已配对。请按口袋机上的提示试音。<br/>试音完成后，这里会自动显示语言选项。</p></>}
         </> : <>
           <span>口袋同传</span>
           <h2>你需要两台设备</h2>
@@ -121,7 +123,7 @@ export function Home(props: Props) {
       <h1><Brand/><span className="sr">双人实时同声传译</span></h1>
       <IconButton label="设置" onClick={() => show('settings')}><Gear size={24}/></IconButton>
     </header>
-    {mode === 'pocket' && ['idle', 'roles', 'pairing', 'invite', 'paired'].includes(state.stage) ? <PocketSetup {...props}/> :
+    {mode === 'pocket' && ['idle', 'waiting', 'roles', 'pairing', 'invite', 'paired'].includes(state.stage) ? <PocketSetup {...props}/> :
     <div className="home-body">
       <Hero mode={mode} pair={pair}/>
       <div className="setup">
@@ -189,7 +191,7 @@ export function Settings({ session, state, show }: Props) {
   const local = hostSide(mode)
   const [before, setBefore] = useState(0.85)
   return <>
-    {['idle', 'roles', 'pairing', 'invite', 'paired', 'armed'].includes(state.stage) && <>
+    {['idle', 'waiting', 'roles', 'pairing', 'invite', 'paired', 'armed'].includes(state.stage) && <>
       <h3>收听方式</h3>
       <div className="rows modes" role="group" aria-label="收听方式">
         {modes.map(key => {
@@ -202,7 +204,7 @@ export function Settings({ session, state, show }: Props) {
         })}
       </div>
       {state.stage === 'idle' ? <JoinFromLink/> : state.stage !== 'roles' &&
-        <button className="text-button danger" onClick={() => { session.end(); show(null) }}>{state.stage === 'paired' || state.stage === 'armed' ? '断开口袋机' : '取消配对'}</button>}
+        <button className="text-button danger" onClick={() => { session.end(); show(null) }}>{['paired', 'armed', 'waiting'].includes(state.stage) ? '断开口袋机' : '取消配对'}</button>}
     </>}
     {mode !== 'text' && <>
       <h3>译音音量</h3>
@@ -220,7 +222,7 @@ export function Settings({ session, state, show }: Props) {
     </>}
     <h3>对话</h3>
     <div className="rows">
-      {state.stage === 'idle' && <button className="row" onClick={() => show('history')}><History size={20}/>对话记录<ChevronRight size={18} className="push"/></button>}
+      {['idle','armed'].includes(state.stage) && <button className="row" onClick={() => show('history')}><History size={20}/>对话记录<ChevronRight size={18} className="push"/></button>}
       <Toggle label="同传时保持屏幕常亮" icon={<Sun size={20}/>} on={awake} change={() => session.configure({ awake: !awake })}/>
       {!state.guest && <button className="row" onClick={() => show('help')}><Ear size={20}/>使用指南<ChevronRight size={18} className="push muted"/></button>}
     </div>
@@ -243,7 +245,7 @@ export function Help({ mode }: { mode: Mode }) {
     {mode === 'pocket' && <>
       <h3>1　选择本机角色</h3><p>选口袋机或收音机，另一台设备扫码后自动担任另一角色。可用相机扫码，或在已安装的应用内打开「设置 → 用配对链接加入」。</p>
       <h3>2　在口袋机上试音</h3><p>连接耳机，确认提示音只从耳机传出。系统可能在蓝牙断开后改为外放，摘下耳机前请先暂停。</p>
-      <h3>3　在收音机上选择语言</h3><p>I speak 是你在耳机里听的语言，You speak 是本机外放给对方的语言。点 Start，把收音机放在两人中间。</p>
+      <h3>3　在收音机上选择语言</h3><p>I speak 是你在耳机里听的语言，You speak 是本机外放给对方的语言。点 Start，把收音机放在两人中间。结束同传后仍会保留配对，换设备时再解除配对。</p>
     </>}
     {mode === 'text' && <>
       <h3>1　两人面对面坐好</h3><p>把手机放在桌面中央，手机底部朝向自己。为两人分别选择能看懂的语言。</p>

@@ -2,10 +2,20 @@ import { CloudLink } from './cloud'
 import { AudioEngine, AudioIssue, rms } from './audio'
 import { appendText, readPreferences } from './conversation'
 import type { Line, Preferences } from './conversation'
-import { isLanguage } from '../shared/protocol'
+import type { Access } from '../shared/relay'
+import { isLanguage, validConfig } from '../shared/protocol'
 import type { DeviceRole, Mode, Pair, Problem, Update } from '../shared/protocol'
 
-export type Stage = 'idle' | 'opening' | 'roles' | 'pairing' | 'invite' | 'paired' | 'connecting'
+const pocketKey = 'hi-there:pocket'
+function savedPocket(): Access | undefined {
+  try {
+    const saved: Access = JSON.parse(localStorage.getItem(pocketKey) || 'null')
+    if (validConfig(saved) && saved.mode === 'pocket' && ['host', 'guest'].includes(saved.grant?.role)
+      && typeof saved.grant.room === 'string' && typeof saved.grant.proof === 'string') return saved
+  } catch { /* Private storage may be unavailable. */ }
+}
+
+export type Stage = 'waiting' | 'idle' | 'opening' | 'roles' | 'pairing' | 'invite' | 'paired' | 'connecting'
   | 'testing' | 'tested' | 'confirming' | 'armed' | 'live' | 'paused' | 'guest' | 'left'
 type Status = { authorized: boolean, configured: boolean }
 type Invite = Extract<Update, { type: 'invite' }>
@@ -28,6 +38,7 @@ interface State {
 export class Session {
   private activation = new URLSearchParams(location.hash.slice(1)).get('activate')
   private cloud?: CloudLink
+  private pocket?: Access
   private ticket = new URLSearchParams(location.hash.slice(1)).get('listen')
   private state: State
   private listeners = new Set<() => void>()
@@ -46,6 +57,8 @@ export class Session {
 
   constructor() {
     const prefs = { ...readPreferences() }
+    if (!this.ticket && prefs.mode === 'pocket') this.pocket = savedPocket()
+    if (this.pocket) prefs.pair = this.pocket.pair
     if (this.activation) history.replaceState(null, '', location.pathname)
     if (this.ticket) {
       const params = new URLSearchParams(location.hash.slice(1))
@@ -56,7 +69,7 @@ export class Session {
       history.replaceState(null, '', location.pathname)
     }
     this.state = {
-      prefs, guest: !!this.ticket, needsTap: false, stage: this.ticket ? 'guest' : 'idle',
+      prefs, guest: !!this.ticket || this.pocket?.grant.role === 'guest', needsTap: false, stage: this.pocket ? 'waiting' : this.ticket ? 'guest' : 'idle',
       input: 0, output: 0, seconds: 0, linePair: prefs.pair, lines: [],
     }
   }
@@ -82,11 +95,16 @@ export class Session {
         else this.problem('auth')
       }).catch(() => this.problem('offline'))
     } else void this.status()
+    const restore = () => {
+      if (this.pocket && !this.cloud) this.connect('pocket')
+    }
+    restore()
+    window.addEventListener('pageshow', restore)
     document.addEventListener('visibilitychange', this.onHide)
     // A camera or shared link may reuse the open tab and change only its fragment.
     const onInvite = () => {
       const params = new URLSearchParams(location.hash.slice(1))
-      if (['idle', 'roles', 'invite', 'left'].includes(this.state.stage) && params.get('listen')) location.reload()
+      if (['idle', 'roles', 'invite', 'left', 'waiting'].includes(this.state.stage) && params.get('listen')) location.reload()
     }
     window.addEventListener('hashchange', onInvite)
     onInvite() // The navigation may have occurred between construction and mount.
@@ -94,12 +112,14 @@ export class Session {
     window.addEventListener('offline', this.onOffline)
     window.addEventListener('online', this.onOnline)
     return () => {
+      window.removeEventListener('pageshow', restore)
       document.removeEventListener('visibilitychange', this.onHide)
       window.removeEventListener('hashchange', onInvite)
       window.removeEventListener('pagehide', this.onHide)
       window.removeEventListener('offline', this.onOffline)
       window.removeEventListener('online', this.onOnline)
-      this.end()
+      this.releaseAudio()
+      this.disconnect(false)
     }
   }
   get authorizesMic() { return this.cloud?.authorizesMic }
@@ -107,15 +127,39 @@ export class Session {
     return this.state.guest && this.state.prefs.mode === 'pocket'
   }
   private onHide = (event: Event) => {
+    if (this.pocket && event.type === 'pagehide') return this.suspendPocket()
     if (event.type !== 'pagehide' && (!document.hidden || this.pocketListener)) return
+    if (this.pocket && ['waiting','paired','armed'].includes(this.state.stage)) return
     if (['idle', 'guest', 'left'].includes(this.state.stage)) return
     if (this.state.guest) return this.problem('hidden')
     if (this.state.stage === 'paused') return
     if (this.state.stage === 'live') this.pause('hidden')
     else this.problem('hidden')
   }
-  private onOffline = () => { if (this.cloud) this.problem('offline') }
-  private onOnline = () => { void this.status() }
+  private onOffline = () => {
+    if (this.pocket) this.suspendPocket()
+    else if (this.cloud) this.problem('offline')
+  }
+  private suspendPocket() {
+    if (this.pocketListener) this.cloud?.recheck()
+    else this.cloud?.standby()
+    this.releaseAudio()
+    this.disconnect(false)
+    this.set({ stage: 'waiting' })
+  }
+  private onOnline = () => {
+    void this.status()
+    if (this.pocket && !this.cloud) this.connect('pocket')
+  }
+  private remember(access: Access) {
+    this.pocket = access
+    try {
+      localStorage.setItem(pocketKey, JSON.stringify(access))
+      // A scanner can have a different default mode on this browser.
+      const prefs = readPreferences()
+      if (prefs.mode !== 'pocket') localStorage.setItem('hi-there:preferences', JSON.stringify({ ...prefs, mode: 'pocket' }))
+    } catch { /* Memory only. */ }
+  }
   private async status() {
     try {
       const res = await fetch('/api/status', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
@@ -124,12 +168,24 @@ export class Session {
     } catch { this.set({ status: undefined }) }
   }
   configure(patch: Partial<Preferences>) {
-    if (patch.mode && patch.mode !== this.state.prefs.mode) this.end()
+    const changeMode = patch.mode && patch.mode !== this.state.prefs.mode
+    if (changeMode) {
+      if (this.pocket) {
+        this.suspendPocket()
+        this.pocket = undefined
+        this.ticket = null
+        this.set({ stage: 'idle', guest: false, role: undefined })
+      } else this.end()
+      if (patch.mode === 'pocket') this.pocket = savedPocket()
+    }
     const prefs = { ...this.state.prefs, ...patch }
+    if (changeMode && this.pocket) prefs.pair = this.pocket.pair
     this.set({ prefs })
+    if (this.pocket && patch.pair) this.remember({ ...this.pocket, pair: prefs.pair })
     if (!this.state.guest && !this.ticket) {
       try { localStorage.setItem('hi-there:preferences', JSON.stringify(prefs)) } catch { /* Memory only. */ }
     }
+    if (changeMode && this.pocket) this.connect('pocket')
     if (patch.volume !== undefined) this.engine?.bus?.volume(prefs.volume)
     if (patch.awake !== undefined) this.keepAwake()
   }
@@ -165,7 +221,7 @@ export class Session {
   }
   async testHeadphones() {
     if (!this.pocketListener || !['paired', 'tested'].includes(this.state.stage)) return
-    this.set({ stage: 'testing' })
+    this.set({ stage: 'testing', issue: undefined })
     const generation = this.generation
     try {
       let engine = this.engine
@@ -174,6 +230,7 @@ export class Session {
         await engine.open('pocket', this.state.prefs.volume, true)
       }
       if (generation !== this.generation) return
+      this.cloud?.keepPlaying()
       await engine.testTone()
       if (generation !== this.generation) return
       this.set({ stage: 'tested' })
@@ -185,8 +242,8 @@ export class Session {
     if (!this.pocketListener || this.state.stage !== 'tested' || !this.engine?.canPlay) return
     const link = this.cloud
     this.set({ stage: 'confirming' })
-    await link?.confirmHeadphones()
-    if (link && this.cloud === link) this.set({ stage: 'armed' })
+    await link?.confirmHeadphones(() => this.state.stage === 'confirming' && !!this.engine?.canPlay)
+    if (link?.headphonesReady && this.cloud === link) this.set({ stage: 'armed' })
   }
 
   async begin({ resume = false } = {}) {
@@ -199,6 +256,7 @@ export class Session {
       if (prefs.mode !== 'pocket' && status && !status.authorized) return this.set({ issue: 'auth' })
       if (status && !status.configured) { void this.status(); return this.set({ issue: 'key' }) }
     }
+    if (!guest && !window.RTCPeerConnection) return this.problem('audio')
     this.continuing = resume
     this.releaseAudio()
     const generation = this.generation
@@ -239,16 +297,19 @@ export class Session {
   private connect(mode: Mode) {
     this.disconnect()
     if (mode !== 'pocket' && (!this.engine || !this.state.status)) return this.problem('offline')
-    if (!this.ticket && this.state.role !== 'guest' && !window.RTCPeerConnection) return this.problem('audio')
-    this.set({ stage: mode === 'pocket' ? 'pairing' : 'connecting' })
+    this.set({ stage: this.pocket ? 'waiting' : mode === 'pocket' ? 'pairing' : 'connecting' })
     const link: CloudLink = new CloudLink({ mode, pair: this.state.prefs.pair }, this.ticket, {
       event: msg => { if (this.cloud === link) this.event(msg) },
+      silence: () => {
+        if (this.cloud === link && this.pocketListener && this.engine?.canPlay) this.engine.bus?.standby()
+      },
       play: frame => {
         if (this.cloud === link && this.active) this.play(new Int16Array(frame))
       },
     })
     this.cloud = link
-    if (mode === 'text') this.startLive()
+    if (this.pocket) link.attach(this.pocket)
+    else if (mode === 'text') this.startLive()
     else link.openRoom(this.state.role)
   }
   unlock() { this.engine?.unlock() }
@@ -265,8 +326,35 @@ export class Session {
         this.set({ stage: 'invite', invite: msg })
         break
       case 'paired':
-        this.set({ stage: 'paired', guest: msg.role === 'guest', invite: undefined, prefs: { ...prefs, pair: msg.pair } })
+        if (!this.pocket && this.cloud?.pairing) this.remember(this.cloud.pairing)
+        this.set({ stage: 'paired', guest: msg.role === 'guest', invite: undefined, prefs: { ...prefs, pair: this.pocket?.pair ?? msg.pair } })
+        if (this.pocketListener && this.engine?.canPlay) {
+          this.cloud?.keepPlaying()
+          if (this.cloud?.headphonesReady) this.set({ stage: 'armed' })
+        }
         if (msg.role === 'host' && prefs.mode === 'pair') this.startLive()
+        break
+      case 'away':
+        if (!this.pocket) return
+        if (guest) {
+          this.stopClock()
+          this.engine?.bus?.clear()
+        } else this.releaseAudio()
+        this.set({ stage: 'waiting', input: 0, output: 0 })
+        break
+      case 'recheck':
+        if (this.pocket && !guest) {
+          this.releaseAudio()
+          this.set({ stage: 'paired', input: 0, output: 0 })
+        }
+        break
+      case 'standby':
+        if (this.pocketListener) {
+          this.stopClock()
+          this.continuing = false
+          this.engine?.bus?.clear()
+          if (this.cloud?.headphonesReady) this.set({ stage: 'armed', output: 0 })
+        }
         break
       case 'headphones':
         if (!guest && this.state.stage === 'paired') this.set({ stage: 'armed' })
@@ -340,8 +428,8 @@ export class Session {
     clearInterval(this.clock)
     this.keepAwake()
   }
-  private disconnect() {
-    this.cloud?.close()
+  private disconnect(leave = true) {
+    this.cloud?.close(leave)
     this.cloud = undefined
   }
   private releaseAudio() {
@@ -354,7 +442,18 @@ export class Session {
   }
   private problem(issue: Problem) {
     const { stage, guest } = this.state
-    // A lost pocket connection must go back through the listening check.
+    if (this.pocket && this.cloud && issue !== 'invalid' && issue !== 'missingPeer') {
+      if (guest) {
+        this.cloud.recheck()
+        this.releaseAudio()
+        this.set({ stage: 'paired', issue, output: 0 })
+      } else {
+        this.cloud.standby()
+        this.releaseAudio()
+        this.set({ stage: 'armed', issue, input: 0, output: 0 })
+      }
+      return
+    }
     if (this.state.prefs.mode === 'pocket') {
       this.end()
       this.set({ issue })
@@ -368,13 +467,30 @@ export class Session {
       input: 0, output: 0, invite: undefined,
     })
   }
+  finish() {
+    if (!this.pocket) return this.end()
+    if (this.state.guest) {
+      this.cloud?.recheck()
+      this.releaseAudio()
+      this.set({ stage: 'paired', issue: undefined, output: 0 })
+      return
+    }
+    this.cloud?.standby()
+    this.releaseAudio()
+    this.continuing = false
+    this.set({ stage: 'armed', issue: undefined, input: 0, output: 0 })
+  }
   cancel() {
-    if (this.state.prefs.mode === 'pocket') return this.end()
+    if (this.state.prefs.mode === 'pocket') return this.finish()
     this.releaseAudio()
     this.disconnect()
     this.set({ stage: this.state.guest ? 'left' : this.continuing ? 'paused' : 'idle', issue: undefined, invite: undefined })
   }
   end() {
+    if (this.pocket) {
+      this.pocket = undefined
+      try { localStorage.removeItem(pocketKey) } catch { /* Memory only. */ }
+    }
     this.releaseAudio()
     this.disconnect()
     this.continuing = false

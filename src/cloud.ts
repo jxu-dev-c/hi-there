@@ -7,6 +7,7 @@ import { ListenerRelay } from './relay'
 type Hooks = {
   event: (event: Update) => void
   play: (frame: ArrayBuffer) => void
+  silence: () => void
 }
 type Peer = { pc: RTCPeerConnection, data: RTCDataChannel, mic: MediaStreamTrack, ready: boolean }
 
@@ -49,7 +50,8 @@ export class CloudLink {
   private grant?: Grant
   private authorizeMic = false
   private pickupTimer?: number
-  private renewal?: number
+  private renewAt = 0
+  private confirmed = false
   private streams: Peer[] = []
   private relay?: ListenerRelay
   private gone = false
@@ -80,6 +82,7 @@ export class CloudLink {
   private listenerData(data: ArrayBuffer | string) {
     if (this.gone) return
     if (data instanceof ArrayBuffer) {
+      this.renewPermission()
       if (this.grant?.role === 'guest' && this.running && data.byteLength === FRAME_SAMPLES * 2) this.hooks.play(data)
       return
     }
@@ -91,11 +94,35 @@ export class CloudLink {
       return
     }
     const { mode } = this.config
+    if (mode === 'pocket') {
+      if (this.grant?.role === 'guest' && event.type === 'check') {
+        if (this.running) {
+          this.stopStreams()
+          this.hooks.event({ type: 'standby' })
+        }
+        this.peerEvent({ type: this.confirmed ? 'headphones' : 'recheck' })
+        return
+      }
+      if (this.grant?.role === 'guest' && event.type === 'standby') {
+        this.stopStreams()
+        this.hooks.event(event)
+        return
+      }
+      if (this.grant?.role === 'host' && event.type === 'recheck') {
+        this.stopStreams()
+        this.hooks.event(event)
+        return
+      }
+    }
     if (this.grant?.role !== 'guest') {
-      if (mode === 'pocket' && event.type === 'headphones') this.hooks.event(event)
+      if (mode === 'pocket' && event.type === 'headphones') {
+        if (this.running) this.peerEvent({ type: 'ready', pair: this.config.pair })
+        else this.hooks.event(event)
+      }
       return
     }
     if (event.type === 'ready') {
+      if (this.running || (mode === 'pocket' && !this.confirmed)) return
       // A pocket invitation is issued before the final language selection.
       const pair = mode === 'pocket' ? event.pair : this.config.pair
       if (!validConfig({ mode, pair })) return this.fail('invalid')
@@ -132,7 +159,12 @@ export class CloudLink {
     }, 1200)
   }
 
-  private attach({ grant, pair, mode, authorizeMic }: Access) {
+  get pairing(): Access | undefined {
+    if (!this.grant || this.config.mode !== 'pocket') return
+    return { ...this.config, grant: this.grant, authorizeMic: this.authorizeMic }
+  }
+
+  attach({ grant, pair, mode, authorizeMic }: Access) {
     this.grant = grant
     this.authorizeMic = !!authorizeMic
     if (mode === 'pocket' && grant.role === 'host') this.leaseId = grant.room
@@ -140,11 +172,24 @@ export class CloudLink {
     this.relay = new ListenerRelay(grant, {
       paired: () => {
         clearTimeout(this.pairingTimeout)
-        this.hooks.event({ type: 'paired', pair, role: grant.role })
+        this.hooks.event({ type: 'paired', pair: this.config.pair, role: grant.role })
+        if (mode === 'pocket') {
+          if (grant.role === 'host') this.peerEvent({ type: 'check' })
+          else this.peerEvent({ type: this.confirmed ? 'headphones' : 'recheck' })
+        }
+      },
+      away: mode === 'pocket' ? () => {
+        this.stopStreams()
+        this.hooks.event({ type: 'away' })
+      } : undefined,
+      silence: () => {
+        if (this.gone) return
+        this.renewPermission()
+        this.hooks.silence()
       },
       data: payload => this.listenerData(payload),
       fail: code => {
-        if (grant.role === 'guest' && code === 'missingPeer') this.hooks.event({ type: 'ended' })
+        if ((mode === 'pocket' || grant.role === 'guest') && code === 'missingPeer') this.hooks.event({ type: 'ended' })
         else this.fail(code)
       },
     })
@@ -213,21 +258,44 @@ export class CloudLink {
     return pc
   }
 
+  get headphonesReady() { return this.confirmed }
   get authorizesMic() { return this.authorizeMic }
 
-  async confirmHeadphones() {
+  keepPlaying() { this.relay?.keepPlaying() }
+
+  // The listener may be locked. Renew from incoming WSS frames as well
+  // as playback, independently of throttled background browser timers.
+  private renewPermission() {
+    if (!this.authorizeMic || !this.confirmed || Date.now() < this.renewAt) return
+    this.renewAt = Date.now() + 120_000
+    void request('room', { action: 'allow', grant: this.grant }, this.join.signal)
+      .catch(() => { this.renewAt = Date.now() + 5000 })
+  }
+
+  async confirmHeadphones(stillListening: () => boolean) {
     if (this.grant?.role !== 'guest') return
     if (this.authorizeMic) {
-      const allow = () => request('room', { action: 'allow', grant: this.grant }, this.join.signal)
       try {
-        await allow()
+        await request('room', { action: 'allow', grant: this.grant }, this.join.signal)
         if (this.gone) return
-        this.renewal = window.setInterval(() => {
-          void allow().catch(() => this.fail('offline'))
-        }, 120_000)
+        this.renewAt = Date.now() + 120_000
       } catch { return this.fail('offline') }
     }
+    if (!stillListening()) return this.revokePermission()
+    this.confirmed = true
     this.peerEvent({ type: 'headphones' })
+  }
+
+  recheck() {
+    this.stopStreams()
+    this.confirmed = false
+    this.revokePermission()
+    this.peerEvent({ type: 'recheck' })
+  }
+
+  standby() {
+    this.stopStreams()
+    this.peerEvent({ type: 'standby' })
   }
 
   private get callAccess() {
@@ -284,17 +352,19 @@ export class CloudLink {
     this.peerEvent({ type: 'paused' })
     this.stopStreams()
   }
-  close() {
+  close(leave = true) {
     if (this.gone) return
     this.gone = true
     this.stopStreams()
     clearTimeout(this.pairingTimeout)
     clearTimeout(this.pickupTimer)
-    clearInterval(this.renewal)
     this.join.abort()
-    if (this.authorizeMic && this.grant?.role === 'guest') {
-      void request('room', { action: 'revoke', grant: this.grant }).catch(() => {})
-    }
-    this.relay?.close()
+    this.revokePermission()
+    this.relay?.close(leave)
+  }
+  private revokePermission() {
+    if (!this.authorizeMic || !this.renewAt) return
+    this.renewAt = 0
+    void request('room', { action: 'revoke', grant: this.grant }).catch(() => {})
   }
 }

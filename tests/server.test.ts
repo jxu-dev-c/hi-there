@@ -61,3 +61,37 @@ for (const split of [false,true]) {
     guest.close()
   })
 }
+
+test('only a listener requesting standby gets silent PCM frames before the first translation', async t => {
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 })
+  t.after(() => { for (const ws of server.clients) ws.terminate(); server.close() })
+  await once(server, 'listening')
+  const addr = server.address()
+  assert.ok(addr && typeof addr !== 'string')
+  const secret = randomUUID(), room = randomUUID()
+  const auth = permits(secret), cache = memoryCache(), relay = createRelay()
+  server.on('connection', socket => relay(socket, secret, cache))
+  const url = 'ws://127.0.0.1:' + addr.port
+  const host = new WebSocket(url), guest = new WebSocket(url)
+  const login = async (ws: WebSocket, role: 'guest' | 'host') => {
+    await once(ws, 'open')
+    ws.send(JSON.stringify(auth.grant(room, role)))
+    assert.equal(String((await once(ws, 'message'))[0]), 'authenticated')
+  }
+  const binary = new Promise<Buffer>((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error('no standby frame')), 3000)
+    guest.on('message', (data, bin) => {
+      if (bin && Buffer.isBuffer(data)) { clearTimeout(timer); resolve(data) }
+    })
+  })
+  let hostAudio = false
+  host.on('message', (_, bin) => { hostAudio ||= bin })
+  await Promise.all([login(host, 'host'), login(guest, 'guest')])
+  host.send('standby')
+  guest.send('standby')
+  const frame = await binary
+  assert.equal(frame.readUInt32LE(), 0)
+  assert.equal(frame[4], 1)
+  assert.deepEqual(frame.subarray(5), Buffer.alloc(960 * 2))
+  assert.equal(hostAudio, false)
+})

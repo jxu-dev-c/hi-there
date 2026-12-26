@@ -15,6 +15,7 @@ export function rms(samples: Int16Array) {
 export class OutputBus {
   private gain: GainNode
   private next = 0
+  private readonly silence = new Int16Array(FRAME_SAMPLES)
   private sources = new Set<AudioBufferSourceNode>()
 
   constructor(private context: BaseAudioContext, volume: number) {
@@ -25,6 +26,12 @@ export class OutputBus {
 
   volume(value: number) {
     this.gain.gain.setTargetAtTime(value, this.context.currentTime, 0.012)
+  }
+
+  standby() {
+    // Drop bunched idle frames after a network stall, so the first real
+    // translation never waits behind a backlog of silence.
+    if (this.next - this.context.currentTime < 0.14) this.play(this.silence)
   }
 
   play(pcm: Int16Array) {
