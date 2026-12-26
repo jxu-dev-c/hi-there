@@ -111,7 +111,6 @@ export class AudioEngine {
   bus?: OutputBus
   devices: Microphone[] = []
   selected = ''
-  route = ''
   constructor(private hooks: AudioHooks) {}
 
   // Call in the initiating touch handler, before any fetch or permission promise.
@@ -232,15 +231,9 @@ export class AudioEngine {
         stream.getTracks().forEach(t => t.stop())
         if (this.closed) { preferred.getTracks().forEach(t => t.stop()); return }
         this.stream = preferred
-      } catch { /* The automatic route is still usable after an ear check. */ }
+      } catch { /* Keep the default microphone. */ }
     }
     this.selected = this.stream.getAudioTracks()[0]?.getSettings().deviceId || ''
-    // enumerateDevices() often exposes no output identity on iOS. Never use the
-    // microphone ID alone as evidence that headphones are still the output.
-    const currentOutput = devices.find(d => d.kind === 'audiooutput' && d.deviceId === 'default')
-    if (this.selected && currentOutput?.groupId && currentOutput.label) {
-      this.route = JSON.stringify([this.selected, currentOutput.groupId, currentOutput.label])
-    }
   }
 
   private routeChanged = () => {

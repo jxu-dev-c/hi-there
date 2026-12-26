@@ -19,7 +19,7 @@ interface State {
   needsTap: boolean
   invite?: Invite
   speaking?: Side
-  tested: number
+  handoff: boolean
   stereo: boolean
   microphones: Microphone[]
   selected: string
@@ -28,7 +28,6 @@ interface State {
   seconds: number
   input: number
   output: Levels
-  review: boolean
 }
 
 export class Session {
@@ -46,13 +45,10 @@ export class Session {
   private elapsed = 0
   private run = 0
   private continuing = false
-  private testOnly = false
   private active = false
   private lastMeter = 0
   private peak = 0
   private out: Levels = [0, 0]
-  private checkedUntil = 0
-  private checkedRoute = ''
 
   constructor() {
     const prefs = { ...readPreferences() }
@@ -67,7 +63,7 @@ export class Session {
     this.state = {
       prefs, guest: !!this.ticket, needsTap: false, stage: this.ticket ? 'guest' : 'idle',
       input: 0, output: [0, 0], seconds: 0, linePair: prefs.pair, lines: [],
-      tested: 0, stereo: true, microphones: [], selected: '', review: false,
+      handoff: false, stereo: true, microphones: [], selected: '',
     }
   }
   get = () => this.state
@@ -92,23 +88,19 @@ export class Session {
       }).catch(() => this.problem('offline'))
     } else void this.status()
     document.addEventListener('visibilitychange', this.onHide)
-    navigator.mediaDevices?.addEventListener('devicechange', this.forgetRoute)
     window.addEventListener('pagehide', this.onHide)
     window.addEventListener('offline', this.onOffline)
     window.addEventListener('online', this.onOnline)
     return () => {
       document.removeEventListener('visibilitychange', this.onHide)
-      navigator.mediaDevices?.removeEventListener('devicechange', this.forgetRoute)
       window.removeEventListener('pagehide', this.onHide)
       window.removeEventListener('offline', this.onOffline)
       window.removeEventListener('online', this.onOnline)
-      this.end(false)
+      this.end()
     }
   }
-  private forgetRoute = () => { this.checkedRoute = '' }
   private onHide = (event: Event) => {
     if (event.type !== 'pagehide' && !document.hidden) return
-    this.forgetRoute()
     if (['idle', 'guest', 'left'].includes(this.state.stage)) return
     if (this.state.guest) return this.problem('hidden')
     if (this.state.stage === 'paused') return
@@ -134,23 +126,32 @@ export class Session {
     if (patch.awake !== undefined) this.keepAwake()
   }
   dismiss() { this.set({ issue: undefined }) }
-  clear() { this.set({ lines: [], review: false }) }
-  reviewed() { this.set({ review: false }) }
+  clear() { this.set({ lines: [] }) }
+  unmute() {
+    const [left, right] = this.state.prefs.volumes
+    this.configure({ volumes: [left || 0.85, right || 0.85] })
+  }
+  switchMode(mode: Mode) {
+    this.end()
+    this.configure({ mode })
+    void this.begin()
+  }
 
-  async begin({ test = false, resume = false, recheck = false } = {}) {
+  async begin({ test = false, resume = false } = {}) {
     const { prefs, guest, status, stage } = this.state
     if (!['idle', 'guest', 'paused', 'check'].includes(stage)) return
     if (!test && !navigator.onLine) return this.problem('offline')
-    if (!guest && !test && !recheck) {
+    if (!guest && !test) {
       if (status && !status.authorized) return this.set({ issue: 'auth' })
       if (status && !status.configured) { void this.status(); return this.set({ issue: 'key' }) }
+      if (prefs.mode === 'stereo' && prefs.volumes.includes(0)) return this.set({ issue: 'muted' })
     }
-    this.testOnly = test
     this.continuing = resume
     this.releaseAudio()
     const generation = this.generation
     const mode = test ? 'stereo' : prefs.mode
-    this.set({ stage: 'opening', issue: undefined, invite: undefined, tested: 0, speaking: undefined, review: false })
+    const handoff = !test && mode === 'stereo' && (!resume || this.state.handoff)
+    this.set({ stage: 'opening', issue: undefined, invite: undefined, handoff, speaking: undefined })
     const engine = this.engine = new AudioEngine({
       frame: level => {
         if (generation !== this.generation) return
@@ -169,14 +170,13 @@ export class Session {
       if (generation !== this.generation) return
       this.set({ microphones: engine.devices, selected: engine.selected, stereo: !!engine.bus?.stereo })
       if (guest) return this.connect('pair')
-      if (mode === 'stereo') {
-        // Only reuse a successful check across an explicit pause on a known, unchanged route.
-        if (!recheck && resume && Date.now() < this.checkedUntil && this.checkedRoute && engine.route === this.checkedRoute && engine.bus?.stereo) {
-          return this.startLive()
-        }
+      if (test) {
         this.set({ stage: 'check' })
         if (engine.bus?.stereo) this.sequence()
-      } else if (resume && this.cloud) this.startLive()
+        return
+      }
+      if (mode === 'stereo' && !engine.bus?.stereo) return this.problem('mono')
+      if (resume && this.cloud) this.startLive()
       else this.connect(mode)
     } catch (err) {
       if (generation === this.generation) this.problem(err instanceof AudioIssue ? err.code : 'audio')
@@ -203,7 +203,7 @@ export class Session {
     this.set({ speaking: side })
     this.engine?.bus?.check(side)
     this.timers.push(window.setTimeout(() => {
-      this.set({ speaking: undefined, tested: this.state.tested | (1 << side) })
+      this.set({ speaking: undefined })
     }, side === 0 ? 530 : 780))
   }
   replay(side: Side) {
@@ -217,21 +217,8 @@ export class Session {
   }
   changeMic(mic: string) {
     this.configure({ mic })
-    void this.begin({ test: this.testOnly, resume: this.continuing, recheck: true })
+    void this.begin({ test: true })
   }
-  checked() {
-    if (this.state.stage !== 'check' || this.state.tested !== 3 || !this.state.stereo) return
-    this.cancelSounds()
-    if (this.testOnly) {
-      const { status } = this.state
-      if (status && !status.authorized) { this.cancel(); this.set({ issue: 'auth' }); return }
-      if (status && !status.configured) { this.cancel(); this.set({ issue: 'key' }); return }
-      this.testOnly = false
-    }
-    this.checkedRoute = this.engine?.route || ''
-    this.startLive()
-  }
-  isTest() { return this.testOnly }
   private startLive() {
     if (this.cloud && this.engine) return void this.cloud.start(this.engine)
     this.connect(this.state.prefs.mode)
@@ -286,13 +273,18 @@ export class Session {
         break
       case 'source':
       case 'caption':
-        if (this.active) this.set({ lines: appendText(this.state.lines, msg, this.run, this.seconds()) })
+        if (this.active) {
+          const lines = appendText(this.state.lines, msg, this.run, this.seconds())
+          // The owner can hand over an earbud while the call connects. Keep the
+          // instructions until there is translated speech to read, even in silence.
+          this.set({ lines, handoff: this.state.handoff && (msg.type === 'source' || !msg.delta.trim()) })
+        }
         break
       case 'paused':
         if (this.state.stage === 'live' || this.state.guest) this.pauseLocal()
         break
       case 'ended':
-        this.end(!guest)
+        this.end()
         break
       case 'error':
         this.problem(msg.code)
@@ -320,8 +312,6 @@ export class Session {
     this.pauseLocal(reason)
   }
   private pauseLocal(reason?: Problem) {
-    if (reason) this.forgetRoute()
-    this.checkedUntil = Date.now() + 30_000
     if (this.state.guest) {
       this.stopClock()
       this.engine?.bus?.clear()
@@ -355,7 +345,6 @@ export class Session {
     const inCall = this.continuing || stage === 'live' || stage === 'paused'
     this.releaseAudio()
     this.disconnect()
-    this.checkedRoute = ''
     this.set({
       issue, stage: guest ? 'left' : inCall ? 'paused' : 'idle',
       input: 0, output: [0, 0], invite: undefined, speaking: undefined,
@@ -366,14 +355,13 @@ export class Session {
     this.disconnect()
     this.set({ stage: this.state.guest ? 'left' : this.continuing ? 'paused' : 'idle', issue: undefined, invite: undefined })
   }
-  end(review = true) {
+  end() {
     this.releaseAudio()
     this.disconnect()
     this.continuing = false
-    this.checkedRoute = ''
     this.set({
       stage: this.state.guest ? 'left' : 'idle', issue: undefined, speaking: undefined,
-      review: review && this.state.lines.length > 0, invite: undefined, input: 0, output: [0, 0],
+      handoff: false, invite: undefined, input: 0, output: [0, 0],
     })
   }
 }

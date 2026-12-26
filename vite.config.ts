@@ -13,7 +13,11 @@ const offline: Plugin = {
     const id = 'hi-there-' + Date.now()
     this.emitFile({ type: 'asset', fileName: 'sw.js', source: `
 const cacheName = ${JSON.stringify(id)}, shell = ${JSON.stringify(list)};
-self.addEventListener("install", e => e.waitUntil(caches.open(cacheName).then(c => c.addAll(shell))));
+self.addEventListener("install", e => e.waitUntil((async () => {
+  const cache = await caches.open(cacheName);
+  await cache.addAll(shell);
+  await self.skipWaiting();
+})()));
 self.addEventListener("activate", e => e.waitUntil((async () => {
   for (const k of await caches.keys()) if (k.startsWith("hi-there-") && k !== cacheName) await caches.delete(k);
   await self.clients.claim();
@@ -21,7 +25,16 @@ self.addEventListener("activate", e => e.waitUntil((async () => {
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (url.origin !== self.location.origin || e.request.method !== "GET" || !shell.includes(url.pathname)) return;
-  e.respondWith(caches.open(cacheName).then(async c => (await c.match(url.pathname)) || fetch(e.request)));
+  e.respondWith((async () => {
+    if (e.request.mode === "navigate") {
+      try {
+        const page = await fetch(e.request);
+        if (page.ok) return page;
+      } catch { /* Open the installed version while offline. */ }
+    }
+    const cache = await caches.open(cacheName);
+    return (await cache.match(url.pathname)) || fetch(e.request);
+  })());
 });` })
   },
 }

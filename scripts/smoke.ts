@@ -43,7 +43,7 @@ try {
     Object.assign(window, { smoke: stats })
     const connect = AudioNode.prototype.connect
     const observe = new MutationObserver(() => {
-      if (!start && document.querySelector('.live:not(.paused)')) {
+      if (!start && document.querySelector('.handoff .live-actions, .live:not(.paused)')) {
         start = performance.now()
         startInput()
       }
@@ -112,11 +112,9 @@ try {
     console.log('Verified cloud host access')
   }
   assert.equal(await page.evaluate(() => Reflect.get(window, 'syntheticReady') && Object.hasOwn(navigator.mediaDevices, 'getUserMedia')), true)
-  await page.getByRole('button', { name: '开始同传' }).click()
-  await page.getByRole('button', { name: '左右分明，开始同传' }).click().catch(async error => {
-    console.log(await page.locator('dialog h2').allTextContents())
-    throw error
-  })
+  await page.getByRole('button', { name: 'Start', exact: true }).click()
+  await page.getByText('左耳自己戴').waitFor()
+  await page.getByText('右耳给对方').waitFor()
   await Promise.race([
     page.getByRole('button', { name: '暂停', exact: true }).waitFor({ timeout: 27000 }),
     page.locator('dialog .error-view').waitFor({ timeout: 27000 }).then(() => { throw Error('Rejected call') }),

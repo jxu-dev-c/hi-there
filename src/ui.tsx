@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import {
-  AlertCircle, ArrowLeftRight, Check, ChevronDown, ChevronRight, Copy, Ear, Headphones, History,
-  Languages, Mic, MonitorSmartphone, ScanLine, Settings2, ShieldCheck, Smartphone,
+  AlertCircle, Check, ChevronDown, ChevronRight, Copy, Ear, Headphones, History,
+  Languages, Mic, MonitorSmartphone, ScanLine, Settings as Gear,
   Trash2, Volume2, VolumeX, X, MessageSquareText, AudioLines, Sun, CheckCheck, Share,
 } from 'lucide-react'
 import { codes, languages, modes, sidelist } from '../shared/protocol'
-import type { Mode, Side } from '../shared/protocol'
+import type { Language, Mode, Side } from '../shared/protocol'
 import { Hero, Mark, SoundBars } from './art'
 import { duration } from './conversation'
 import { issueText } from './messages'
@@ -14,14 +14,13 @@ import type { Session } from './session'
 import type { Levels } from './audio'
 
 export type Snapshot = ReturnType<Session['get']>
-export type View = 'settings' | 'history' | 'help' | 'route' | Side
+export type View = 'settings' | 'history' | 'help' | 'route' | null
 export type Props = { session: Session, state: Snapshot, show: (view: View) => void }
 
-const greetings = { zh: '你好', en: 'Hello', ja: 'こんにちは', ko: '안녕', fr: 'Salut', es: 'Hola', it: 'Ciao', de: 'Hallo', pt: 'Olá', hi: 'नमस्ते', ar: 'مرحبًا', tr: 'Merhaba' }
 const choices = {
-  stereo: { label: '共用耳机', Icon: Headphones, sides: ['左耳', '右耳'], help: '共用一副立体声耳机，每人戴一只。' },
-  pair: { label: '双机收听', Icon: MonitorSmartphone, sides: ['我的手机', '对方手机'], help: '各戴自己的耳机，对方扫码即开始同传。' },
-  text: { label: '仅看字幕', Icon: MessageSquareText, sides: ['我方', '对方'], help: '把手机放在两人之间，面对面看译文。' },
+  stereo: { label: '共用耳机', Icon: Headphones, sides: ['左耳', '右耳'], help: '一人戴一只，各听各的译音' },
+  pair: { label: '双机收听', Icon: MonitorSmartphone, sides: ['我的手机', '对方手机'], help: '对方扫码，在自己的手机上听' },
+  text: { label: '仅看字幕', Icon: MessageSquareText, sides: ['我方', '对方'], help: '面对面看译文，不播放声音' },
 } as const
 export const sideLabel = (mode: Mode, i: Side) => choices[mode].sides[i]
 export function IconButton({ label, onClick, children, className = '' }: {
@@ -61,81 +60,46 @@ export function Brand() {
 
 export function Home({ state, session, show }: Props) {
   const { mode, pair } = state.prefs
-  const [swap, setSwap] = useState(0)
+  const choose = (side: Side, code: Language) => {
+    const other = side === 0 ? 1 : 0
+    const next = [...pair] as typeof pair
+    // Choosing the other person's language is also the shortcut for swapping.
+    if (code === pair[other]) next[other] = pair[side]
+    next[side] = code
+    session.configure({ pair: next })
+  }
   return <main className="home">
     <header className="topbar">
       <h1><Brand/><span className="sr">双人实时同声传译</span></h1>
-      <div className="tools">
-        <IconButton label="对话记录" onClick={() => show('history')}><History size={22}/></IconButton>
-        <IconButton label="设置" onClick={() => show('settings')}><Settings2 size={22}/></IconButton>
-      </div>
+      <IconButton label="设置" onClick={() => show('settings')}><Gear size={24}/></IconButton>
     </header>
     <div className="home-body">
-      <div className="segmented" role="group" aria-label="收听方式"
-        style={{ '--selected': modes.indexOf(mode) } as CSSProperties}>
-        {modes.map(key => {
-          const { Icon, label } = choices[key]
-          return <button key={key} aria-pressed={key === mode} onClick={() => {
-            session.dismiss(); session.configure({ mode: key })
-          }}><Icon size={17} strokeWidth={2}/>{label}</button>
-        })}
-      </div>
-      <Hero mode={mode} pair={[greetings[pair[0]], greetings[pair[1]]]} />
-      <div className="selectors">
-        {sidelist.map(i => {
-          const l = languages[pair[i]]
-          return <button key={i} className={'language tint-' + i} onClick={() => show(i)}
-            aria-label={sideLabel(mode, i) + '语言，' + l.name}>
-            <span className="ear-label">{mode === 'stereo'
-              ? <b>{i === 0 ? 'L' : 'R'}</b> : mode === 'pair' ? <Smartphone size={15}/> : <Languages size={16}/>}
-              {sideLabel(mode, i)}</span>
-            <span className="lang-name" key={l.tag}><strong lang={l.tag} dir="auto">{l.local}</strong><ChevronDown size={18} /></span>
-          </button>
-        })}
-        <IconButton label="交换两种语言" className="swap" onClick={() => {
-          session.configure({ pair: [pair[1], pair[0]] }); setSwap(n => n + 1)
-        }}><ArrowLeftRight size={22} style={{ transform: 'rotate(' + swap * 180 + 'deg)' }}/></IconButton>
-      </div>
-      <div className="explain">
-        <p>{choices[mode].help}</p>
-        {mode === 'stereo' ? <button className="text-button" onClick={() => void session.begin({ test: true })}>
-          <AudioLines size={17}/>试听左右声道</button>
-          : <button className="text-button" onClick={() => show('help')}>
-            {mode === 'pair' ? '如何连接两台手机' : '如何使用面对面字幕'}<ChevronRight size={15}/></button>}
-      </div>
-      <div className="action-zone">
-        <button className="primary start" onClick={() => void session.begin()}>
-          {mode === 'pair' ? <ScanLine size={24}/> : <Mic size={23} strokeWidth={2.3}/>}
-          {mode === 'pair' ? '连接另一台手机' : '开始同传'}
+      <Hero mode={mode} pair={pair}/>
+      <div className="setup">
+        <div className="selectors">
+          {sidelist.map(i => {
+            const label = i === 0 ? 'I speak' : 'They speak'
+            const lang = languages[pair[i]]
+            return <label key={i} className={'language tint-' + i}>
+              <span lang="en">{label}</span>
+              <span aria-hidden="true" className="lang-name">
+                <strong lang={lang.tag} dir="auto">{lang.local}</strong><ChevronDown size={22}/>
+              </span>
+              <select lang="en" aria-label={label} value={pair[i]} onChange={e => choose(i, e.target.value as Language)}>
+                {codes.map(code => {
+                  const { local, name, tag } = languages[code]
+                  return <option key={code} value={code} lang={tag}>{local}{local !== name && ' · ' + name}</option>
+                })}
+              </select>
+            </label>
+          })}
+        </div>
+        <button className="primary start" lang="en" onClick={() => void session.begin()}>
+          {mode === 'pair' ? <ScanLine size={26}/> : <Mic size={26}/>}Start
         </button>
-        <p className="trust"><ShieldCheck size={14}/>OpenAI GPT-Live 1.2 · 约 0.10 美元/分钟</p>
       </div>
     </div>
   </main>
-}
-
-export function LanguageSheet({ session, state, side, close }: Props & { side: Side, close: () => void }) {
-  const { pair, mode } = state.prefs
-  const other = side === 0 ? 1 : 0
-  return <Sheet title={sideLabel(mode, side) + (mode === 'text' ? '字幕语言' : '听懂的语言')} close={close}>
-    <div className="rows languages">
-      {codes.map(code => {
-        const l = languages[code]
-        return <button key={code} className="row" aria-pressed={pair[side] === code} onClick={() => {
-          const next = [...pair] as typeof pair
-          if (code === pair[other]) next[other] = pair[side]
-          next[side] = code
-          session.configure({ pair: next })
-          close()
-        }}>
-          <span lang={l.tag} dir="auto">{l.local}</span>
-          {l.name !== l.local && <small>{l.name}</small>}
-          {pair[side] === code ? <Check className="accent push" size={21}/> : pair[other] === code ?
-            <small className="push"><ArrowLeftRight size={15}/> 互换</small> : null}
-        </button>
-      })}
-    </div>
-  </Sheet>
 }
 
 function Toggle({ on, label, icon, change }: { on: boolean, label: string, icon: ReactNode, change: () => void }) {
@@ -152,6 +116,19 @@ export function Settings({ session, state, show }: Props) {
     session.configure({ volumes: next })
   }
   return <>
+    {state.stage === 'idle' && <>
+      <h3>收听方式</h3>
+      <div className="rows modes" role="group" aria-label="收听方式">
+        {modes.map(key => {
+          const { Icon, label, help } = choices[key]
+          return <button className="row" key={key} aria-label={label} aria-pressed={mode === key}
+            onClick={() => { session.configure({ mode: key }); show(null) }}>
+            <Icon size={23}/><span>{label}<small>{help}</small></span>
+            {mode === key && <Check className="accent push" size={23}/>}
+          </button>
+        })}
+      </div>
+    </>}
     {mode !== 'text' && <><h3>译音音量</h3><div className="rows volume-rows">
       {sidelist.filter(i => mode !== 'pair' || (i === 1) === state.guest).map(i =>
         <div className={'row tint-' + i} key={i}>
@@ -163,9 +140,13 @@ export function Settings({ session, state, show }: Props) {
             update(i, volumes[i] ? 0 : before[i])
           }}>{volumes[i] ? <Volume2 size={20}/> : <VolumeX size={20}/>}</IconButton>
         </div>)}
+      {mode === 'stereo' && state.stage === 'idle' && <button className="row" onClick={() => {
+        show(null); void session.begin({ test: true })
+      }}><AudioLines size={20}/>试听左右耳<ChevronRight size={18} className="push"/></button>}
     </div></>}
     <h3>对话</h3>
     <div className="rows">
+      {state.stage === 'idle' && <button className="row" onClick={() => show('history')}><History size={20}/>对话记录<ChevronRight size={18} className="push"/></button>}
       {mode === 'stereo' && <Toggle label="翻转对方的字幕" icon={<Languages size={20}/>} on={face} change={() => session.configure({ face: !face })}/>}
       <Toggle label="同传时保持屏幕常亮" icon={<Sun size={20}/>} on={awake} change={() => session.configure({ awake: !awake })}/>
       {!state.guest && <button className="row" onClick={() => show('help')}><Ear size={20}/>使用指南<ChevronRight size={18} className="push muted"/></button>}
@@ -182,13 +163,13 @@ export function Settings({ session, state, show }: Props) {
 export function Help({ mode }: { mode: Mode }) {
   return <div className="guide">
     {mode === 'stereo' && <>
-      <h3>1　按语言分配左右耳</h3><p>每个人戴上自己听懂的语言对应的耳机。用中间的箭头可以互换左右耳。</p>
-      <h3>2　边录音边试听</h3><p>左边一声，右边两声。两边听起来相同，请在「设置 → 辅助功能 → 音频与视觉」关闭单声道音频，把平衡移到中间，并关闭耳机的空间音频。</p>
+      <h3>1　选语言，点 Start</h3><p>第一行选你说的语言，第二行选对方说的语言。左耳（L）自己戴，右耳（R）给对方。戴好后直接说话。</p>
+      <h3>2　如果两边听到同样的声音</h3><p>在首页打开「设置 → 试听左右耳」。正常时左边一声，右边两声。两边听起来相同，请在「设置 → 辅助功能 → 音频与视觉」关闭单声道音频，把平衡移到中间，并关闭耳机的空间音频。</p>
       <h3>3　把手机放在两人中间</h3><p>优先使用 iPhone 内置麦克风。蓝牙通话模式可能合并左右声道，可改用有线立体声耳机或双机收听。</p>
     </>}
     {mode === 'pair' && <>
       <h3>1　两台手机分别连接耳机</h3><p>两台手机各自联网即可。主手机负责收音，另一台只收听自己的译文。</p>
-      <h3>2　对方扫码加入</h3><p>选择各自的语言，点击「连接另一台手机」。对方用相机扫码打开链接，自动进入同传。若系统阻止声音播放，轻点一次即可收听。</p>
+      <h3>2　对方扫码加入</h3><p>选择各自的语言，点 Start。对方用相机扫码打开链接，自动进入同传。若系统阻止声音播放，轻点一次即可收听。</p>
       <h3>3　使用主手机收音</h3><p>主手机放在两人中间。翻译分别发送到各自的手机，另一台手机不采集声音。</p>
     </>}
     {mode === 'text' && <>
@@ -247,10 +228,10 @@ export function HistoryView({ state, session }: Props) {
 }
 
 export function CheckView({ state, session, show }: Props) {
-  const { speaking, tested, microphones, selected, stereo, prefs } = state
+  const { speaking, microphones, selected, stereo, prefs } = state
   const volumesOff = prefs.volumes.includes(0)
   return <div className="sound-check">
-    <p className="intro">请戴好耳机，确认每人只听到自己这一侧。</p>
+    <p className="intro">戴上两只耳机，听听左右是否分开。</p>
     <div className="listen-check">
       {sidelist.map(i => <button className={'listen tint-' + i} key={i} disabled={!stereo}
         data-playing={speaking === i} onClick={() => session.replay(i)}>
@@ -267,11 +248,9 @@ export function CheckView({ state, session, show }: Props) {
     </label>
     {!stereo && <p className="error-text">系统只提供单声道，请更换设备或收听方式。</p>}
     {volumesOff && <button className="text-button" onClick={() => {
-      session.configure({ volumes: [0.85, 0.85] }); session.changeMic(prefs.mic)
+      session.unmute(); session.changeMic(prefs.mic)
     }}>声道已静音，恢复音量并重试</button>}
-    <button className="primary" disabled={!stereo || tested !== 3 || speaking !== undefined || volumesOff}
-      onClick={() => session.checked()}><Check size={20}/>左右分明，开始同传</button>
-    {session.isTest() && <button className="secondary local-finish" onClick={() => session.cancel()}>试听完成</button>}
+    <button className="primary" onClick={() => session.cancel()}>试听完成</button>
     <button className="text-button" onClick={() => show('route')}>两边都听到了，怎么办？</button>
   </div>
 }
@@ -298,6 +277,11 @@ export function ErrorView({ state, session }: Props) {
   const [heading, detail] = issueText[state.issue]
   return <Sheet title={heading} close={() => session.dismiss()} compact>
     <div className="error-view" role="alert"><AlertCircle className="warm" size={36}/><p>{detail}</p>
-      <button className="secondary" onClick={() => session.dismiss()}>知道了</button></div>
+      {state.issue === 'muted' ? <button className="primary" onClick={() => {
+        session.unmute(); void session.begin({ resume: state.stage === 'paused' })
+      }}>恢复音量并开始</button> : state.issue === 'mono' ? <>
+        <button className="primary" onClick={() => session.switchMode('pair')}>改用双机收听</button>
+        <button className="secondary" onClick={() => session.switchMode('text')}>改为仅看字幕</button>
+      </> : <button className="secondary" onClick={() => session.dismiss()}>知道了</button>}</div>
   </Sheet>
 }

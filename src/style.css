@@ -67,13 +67,16 @@ svg { display: block; flex-shrink: 0 }
 .brand { display: inline-flex; align-items: center; gap: 9px; font-size: 26px; line-height: 1; font-weight: 730; letter-spacing: -1px }
 .brand .mark { display: block; margin-top: 1px }
 .home, .guest-screen {
-  min-height: 620px; height: 100vh; height: 100dvh; display: flex; flex-direction: column;
+  min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column;
   overflow: hidden; position: relative; isolation: isolate;
   padding: var(--pad-t) var(--pad-x) var(--pad-b);
   background: radial-gradient(ellipse at 50% 6%, var(--surface), transparent 68%);
 }
 .topbar { display: flex; align-items: center; justify-content: space-between; width: min(100%, 1120px); margin: 0 auto; flex: none; height: clamp(74px, 10svh, 105px) }
-.home-body { flex: 1; display: flex; flex-direction: column; align-items: center; margin: auto; width: min(100%, 480px); min-height: 0; max-height: 990px }
+.home-body {
+  flex: 1 0 auto; display: flex; flex-direction: column; align-items: center;
+  margin: auto; width: min(100%, 480px); max-height: 910px;
+}
 .segmented {
   --inset: 4px;
   position: relative; display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); isolation: isolate;
@@ -90,11 +93,11 @@ svg { display: block; flex-shrink: 0 }
 .segmented [aria-pressed=true] { color: var(--ink); font-weight: 640 }
 .segmented [aria-pressed=true] svg { color: var(--accent) }
 .art {
-  position: relative; width: 100%; flex: 1.5; min-height: 148px;
+  position: relative; width: 100%; flex: 1 0 148px;
   display: grid; place-items: center; isolation: isolate; pointer-events: none;
 }
-.waves { position: absolute; width: clamp(700px, 111vw, 1530px); height: 106%; max-height: 480px; left: 50%; top: 48%; transform: translate(-50%,-50%); z-index: -1; overflow: visible }
-.halo { width: max(112%, 375px); position: absolute; height: 143%; top: -19%; z-index: -2; opacity: .88 }
+.waves { position: absolute; width: clamp(700px, 111vw, 1530px); height: 84%; max-height: 380px; left: 50%; top: 48%; transform: translate(-50%,-50%); z-index: -1; overflow: visible }
+.halo { width: max(112%, 375px); position: absolute; height: 118%; top: -10%; z-index: -2; opacity: .88 }
 .blue-halo { right: 40%; background: radial-gradient(ellipse, #a2d7ff85 0%, #cde8ff72 34%, transparent 69%) }
 .orange-halo { left: 40%; background: radial-gradient(ellipse, #ffd49e7a 0%, #ffe6ce82 31%, transparent 69%) }
 .objects { position: absolute; display: flex; align-items: center; justify-content: space-between;
@@ -111,31 +114,74 @@ svg { display: block; flex-shrink: 0 }
 .bud-left img { clip-path: inset(0 50% 0 0); transform: translateX(25%) rotate(-3deg); transform-origin: 25% 50% }
 .bud-right img { clip-path: inset(0 0 0 50%); transform: translateX(-25%) rotate(3deg); transform-origin: 75% 50% }
 .bud-right { filter: drop-shadow(-2px 14px 12px #975b3123) drop-shadow(-1px 3px 3px #17263c09) }
-.selectors { position: relative; width: 100%; display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 16px; flex: none }
-.language {
-  display: flex; gap: 9px; flex-direction: column; min-height: clamp(96px, 13.3svh, 122px);
-  padding: 13px 17px; border-radius: 24px;
-  box-shadow: var(--shadow), inset 0 1px 0 #ffffff41; background: var(--glass);
+/* The whole row opens the system language menu, including its label. */
+.setup {
+  --action-height: clamp(64px, 8.4svh, 76px);
+  --field-height: clamp(70px, 10svh, 94px);
+  --gap: clamp(24px, 4svh, 42px);
+  width: 100%; flex: none; padding-bottom: clamp(24px, 8svh, 92px); container-type: inline-size;
+  position: relative;
+}
+.selectors {
+  border-radius: 26px; background: var(--glass); box-shadow: var(--shadow);
   -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px);
 }
-.ear-label { display: flex; align-items: center; gap: 6px; color: var(--tint); font-size: 14px; line-height: 20px; font-weight: 590 }
-.ear-label b { display: inline-grid; width: 20px; height: 20px; place-items: center; border-radius: 7px; background: var(--tint-bg); font: 700 13px/1 -apple-system, BlinkMacSystemFont, sans-serif }
-.lang-name { display: flex; align-items: center; gap: 6px; max-width: 100%; animation: reveal .25s both }
-.lang-name strong { font-size: clamp(21px, 5.65vw, 25px); letter-spacing: -.48px; line-height: 1.28; font-weight: 650; font-synthesis: weight; text-overflow: ellipsis; white-space: nowrap; overflow: hidden }
-.lang-name svg { color: var(--muted); stroke-width: 2.2 }
-.swap {
-  position: absolute; inset: 0; margin: auto; width: 48px; height: 48px; background: var(--surface);
-  box-shadow: 0 2px 8px #3e588e18,0 5px 18px -5px #202f4c22,inset 0 0 0 1px #41567a0e;
+.language {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap;
+  cursor: pointer; position: relative; min-height: var(--field-height); padding: 14px clamp(18px, 6vw, 28px);
+  font-size: clamp(1.28rem, 5.75vw, 1.58rem); line-height: 1.3; font-weight: 530;
+  letter-spacing: -.035em; gap: 4px 10px; transition: background-color .16s;
 }
-.swap svg { transition: transform .36s cubic-bezier(.25,.8,.25,1.1) }
-.explain {
-  display: flex; flex-direction: column; justify-content: center; align-items: center;
-  color: var(--muted); font-size: 15px; flex: .76; min-height: 92px; gap: 2px; padding-top: 7px; max-height: 176px;
-  text-align: center;
+.language:first-child { border-radius: 26px 26px 0 0 }
+.language:last-child { border-radius: 0 0 26px 26px }
+.language + .language::before {
+  content: ''; position: absolute; inset: 0 22px auto; height: 1px; background: var(--line);
 }
-.action-zone { display: flex; align-items: center; flex-direction: column; width: 100%; flex-shrink: 0 }
-.start { min-height: clamp(57px, 7.65svh, 67px); font-size: 19px; border-radius: 22px; gap: 10px; letter-spacing: .04em }
-.trust { font-size: 12px; color: var(--subtle); gap: 5px; display: flex; align-items: center; min-height: clamp(38px, 6.5svh, 64px); line-height: 1.5 }
+.language select {
+  position: absolute; inset: 0; margin: 0; opacity: 0; width: 100%; height: 100%;
+  font-size: 18px; touch-action: manipulation;
+}
+.language:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px }
+.language:active { background-color: var(--tint-bg) }
+.lang-name {
+  display: flex; align-items: center; gap: 9px; margin-left: auto;
+  font-size: 1.06em; color: var(--tint); letter-spacing: -.025em;
+}
+.lang-name strong { font-weight: 660; font-synthesis: weight }
+.lang-name svg { stroke-width: 2.5 }
+.lang-name strong:lang(zh-Hans) { letter-spacing: .02em }
+.language.tint-1, .assignment.tint-1 { --tint: #b94a0b }
+.start {
+  min-height: var(--action-height); font-size: 1.5rem; letter-spacing: -.02em; font-weight: 630;
+  border-radius: 23px; gap: 10px; margin-top: var(--gap);
+}
+.start svg { stroke-width: 2.15 }
+.assignments {
+  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px;
+  min-height: calc(var(--field-height) * 2 - 54px);
+}
+.assignment {
+  display: flex; flex-direction: column; align-items: center; text-align: center; justify-content: center;
+  gap: 9px; background: var(--glass); border-radius: 24px; box-shadow: var(--shadow); padding: 17px 8px;
+}
+.assignment > span {
+  display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 7px;
+  color: var(--tint); font-size: 1.125rem; font-weight: 620;
+}
+.assignment b {
+  display: grid; place-items: center; background: var(--tint-bg); height: 1.65em;
+  min-width: 1.65em; border-radius: 9px; font-weight: 730;
+}
+.assignment strong { font-weight: 640; font-size: clamp(1.25rem, 5.65vw, 1.55rem); line-height: 1.32; text-wrap: balance; overflow-wrap: anywhere }
+.ready {
+  display: flex; align-items: center; justify-content: center; text-align: center;
+  min-height: calc(54px + var(--gap)); gap: 10px; font-size: 1.14rem; font-weight: 520;
+}
+.ready .bars { color: var(--accent); width: 45px; gap: 2px }
+.handoff .objects { animation: none }
+.handoff .setup { animation: sheet-in .24s ease-out both }
+.handoff .live-actions { padding: 0; max-width: none }
+.handoff .live-actions button, .cancel-start { min-height: var(--action-height); font-size: 1.2rem }
 .phone-mini {
   height: min(71%, 238px); max-width: 38%; aspect-ratio: .524; transform: rotate(-9deg); margin-left: 9%;
   position: relative; border-radius: 21%/11%; border: 4px solid var(--ink);
@@ -191,10 +237,10 @@ html:has(dialog[open]) { overflow: hidden }
 .row svg.accent { color: var(--accent) }
 .row .mark { width: 23px; height: 25px }
 .row small { display: flex; align-items: center; gap: 5px; font-size: 14px; color: var(--muted) }
-.languages .row { font-size: 17px; font-weight: 540 }
-.languages [aria-pressed=true] { color: var(--accent) }
-.languages .row:first-child { margin-top: 2px }
-.volume-rows .row { gap: 9px; padding-right: 5px }
+.modes .row { min-height: 70px; gap: 14px; font-weight: 570; font-size: 17px }
+.modes .row small { font-weight: 420; margin-top: 1px }
+.modes .row[aria-pressed=true] > svg { color: var(--accent) }
+.volume-rows .tint-0, .volume-rows .tint-1 { gap: 9px; padding-right: 5px }
 .volume-label { font-size: 14px; width: 38%; min-width: 90px; color: var(--tint); font-weight: 550 }
 .volume-rows input { flex: 1; min-width: 0; margin: 0; accent-color: var(--tint); height: 44px }
 .volume-rows .icon-button { box-shadow: none; background: none }
@@ -297,68 +343,49 @@ html:has(dialog[open]) { overflow: hidden }
   .sheet-body { padding: 5px 24px 25px }
   .sheet.compact { max-width: 392px }
   .segmented button { font-size: 15px; gap: 7px }
-  .segment, .action-zone { max-width: 480px }
-  .language { min-height: clamp(103px, 13.3svh, 130px) }
-  .art { min-height: 164px }
-  .explain { font-size: 16px }
-  .explain .text-button { font-size: 16px }
-  .trust { font-size: 13px }
 }
 @media (min-width: 950px) and (min-height: 740px) {
   .home-body { width: min(100%,500px) }
-  .segmented { max-width: 475px }
-  .action-zone { max-width: 500px }
-  .bud img { max-height: 103%; max-width: 234% }
-  .objects { height: 93%; top: 5% }
+  .bud img { max-width: 234% }
 }
 @media (max-height: 735px) and (orientation: portrait) {
-  .home { min-height: 556px }
   .topbar { height: 66px }
   .segmented { margin-top: 8px; min-height: 46px }
-  .art { min-height: 135px }
-  .language { min-height: 91px; border-radius: 22px; gap: 6px }
-  .trust { min-height: 35px }
-  .explain { min-height: 81px; font-size: 14px; gap: 0 }
-  .start { min-height: 56px; border-radius: 19px }
+  .art { flex-basis: 94px }
+  .setup { padding-bottom: 5svh }
 }
 @media (max-width: 360px) {
   :root { --pad-x: 14px }
   .segmented button { font-size: 13px; gap: 4px }
-  .segmented svg { width: 15px }
-  .language { padding-inline: 10px }
-  .lang-name { gap: 3px }
-  .lang-name strong { font-size: 19px }
-  .lang-name svg { width: 15px }
+  .language { padding-inline: 16px; font-size: 1.2rem }
+  .lang-name { gap: 4px }
   .brand { font-size: 23px }
-  .swap { width: 44px; height: 44px }
+  .assignments { gap: 10px }
+  .assignment > span { font-size: 1rem }
+  .assignment strong { font-size: 1.12rem }
   .views { gap: 0 }
   .volume-label { font-size: 13px }
 }
 @media (orientation: landscape) and (max-height: 600px) {
   :root { --pad-x: max(21px, env(safe-area-inset-left),env(safe-area-inset-right)); --pad-b: max(7px, env(safe-area-inset-bottom)) }
-  .home, .guest-screen { min-height: 307px }
   .topbar { height: 56px; max-width: 950px }
   .brand { font-size: 22px }
   .brand svg { width: 30px }
-  .home-body { width: 100%; max-width: 950px; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.1fr); grid-template-rows: 48px 1fr auto; column-gap: 26px }
-  .art { grid-row: 1/3; grid-column: 1; min-height: 0; height: 100%; z-index: -1 }
-  .waves { width: 185%; height: 95% }
-  .halo { height: 122% }
+  .home-body { width: 100%; max-width: 950px; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.16fr); column-gap: 26px }
+  .art { height: 100%; z-index: -1 }
+  .waves { width: 160%; height: 95%; mask-image: linear-gradient(90deg,#000 65%,transparent 83%) }
+  .halo { height: 122%; width: 90% }
   .objects { height: 88%; top: 5% }
-  .selectors { grid-row: 3; grid-column: 1; align-self: end; gap: 11px }
-  .language { min-height: 76px; padding: 8px 10px; border-radius: 20px; gap: 4px }
-  .lang-name strong { font-size: 19px }
-  .lang-name { gap: 2px }
-  .ear-label { font-size: 12px; gap: 4px }
-  .ear-label b { font-size: 11px; height: 16px; width: 16px }
-  .segmented { margin: 0; min-height: 44px; align-self: end }
+  .setup { padding: 10px 0; --gap: 18px; --action-height: 54px; --field-height: 61px }
+  .language { font-size: 1.24rem; padding: 10px 18px }
+  .start { border-radius: 18px; font-size: 1.3rem }
+  .assignments { gap: 10px }
+  .assignment { gap: 5px; padding: 9px 5px; border-radius: 19px }
+  .assignment > span { font-size: 1rem }
+  .assignment strong, .ready { font-size: 1.07rem }
+  .ready { min-height: 54px }
   .segmented button { font-size: 13px; gap: 3px }
-  .segmented svg { width: 15px }
-  .explain { font-size: 14px; min-height: 0; gap: 0; padding-top: 5px }
   .text-button { font-size: 14px }
-  .start { min-height: 50px; border-radius: 17px; font-size: 17px }
-  .trust { min-height: 28px }
-  .swap { width: 40px; height: 40px }
   .live { min-height: 306px; max-width: none; gap: 2px }
   .live-bar { min-height: 52px }
   .views { flex-direction: row-reverse; gap: 10px }
@@ -378,13 +405,20 @@ html:has(dialog[open]) { overflow: hidden }
   .sheet .close { top: 6px }
 }
 @media (orientation: landscape) and (max-height: 600px) and (max-width: 730px) {
-  .segmented svg { display: none }
-  .home-body { column-gap: 15px }
+  .home-body { column-gap: 14px; grid-template-columns: minmax(0,.8fr) minmax(0,1.2fr) }
   .segmented button { font-size: 12px }
-  .explain { font-size: 13px }
-  .lang-name strong { font-size: 17px }
-  .lang-name svg { width: 15px }
-  .lang-name { max-width: 87% }
+  .language { font-size: 1.12rem; padding-inline: 14px }
+  .lang-name { gap: 4px }
+}
+/* At large text sizes give each ear its own row so words stay intact. */
+@container (width < 13rem) {
+  .assignment { grid-column: 1 / -1; flex-flow: row wrap; gap: 3px 12px; padding: 8px }
+  .assignment > span, .assignment strong, .ready { font-size: 1rem }
+  .assignment b { font-size: .84em }
+  .ready { padding-block: 10px; text-wrap: balance; min-height: 60px }
+  .ready .bars { display: none }
+  .handoff .live-actions { grid-template-columns: 1fr 1fr; gap: 10px }
+  .handoff .live-actions button { font-size: min(1rem, 8cqi) }
 }
 @media (prefers-color-scheme: dark) {
   :root {
@@ -396,13 +430,12 @@ html:has(dialog[open]) { overflow: hidden }
     --shadow: 0 3px 20px #0002,inset 0 0 0 1px #ffffff09;
   }
   .home { background: transparent }
+  .language.tint-1, .assignment.tint-1 { --tint: var(--orange) }
   .segmented { background: #1e232d }
   .segmented::before { background: #343c48 }
-  .language { box-shadow: var(--shadow) }
   .halo { opacity: .3 }
   .waves { opacity: .7 }
   .bud img { filter: brightness(.91) }
-  .swap { background: #353d4c; box-shadow: 0 2px 8px #0003, inset 0 0 0 1px #ffffff12 }
   .phone-mini { border-color: #080a10 }
   .island { background: #090c12 }
   .sheet::backdrop { background: #05091383 }
@@ -410,17 +443,12 @@ html:has(dialog[open]) { overflow: hidden }
 }
 @media (hover: hover) {
   button:hover:not(:disabled) { opacity: .83 }
-  .language:hover:not(:disabled) { background: var(--surface); box-shadow: var(--shadow), 0 0 0 1px var(--tint); opacity: 1 }
+  .language:hover { background: color-mix(in srgb, var(--tint-bg) 65%, transparent) }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; animation-iteration-count: 1 !important }
 }
 .sheet h2:focus { outline: none }
-.local-finish { margin-top: 12px; min-height: 48px; font-size: 16px }
-@media (orientation: landscape) and (max-height: 600px) {
-  .art { mask-image: linear-gradient(90deg,#000 97%,transparent 116%) }
-  .waves { width: 160% }
-}
 .transcript-filter { position: sticky; top: 0; z-index: 1; margin: 0 0 14px; min-height: 43px; background: var(--soft) }
 .line.tint-mic { --tint: var(--muted) }
 .line.tint-mic p { font-size: 15px; color: var(--muted) }

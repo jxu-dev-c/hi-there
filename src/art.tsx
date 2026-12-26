@@ -1,5 +1,5 @@
 import { memo } from 'react'
-import type { Mode, Side } from '../shared/protocol'
+import type { Mode, Pair, Side } from '../shared/protocol'
 import buds from './earbuds.webp'
 
 export function Mark() {
@@ -47,7 +47,9 @@ function Phone({ side }: { side: Side }) {
   </div>
 }
 
-export function Hero({ mode, pair }: { mode: Mode, pair: [string, string] }) {
+const greetings = { zh: '你好', en: 'Hello', ja: 'こんにちは', ko: '안녕', fr: 'Salut', es: 'Hola', it: 'Ciao', de: 'Hallo', pt: 'Olá', hi: 'नमस्ते', ar: 'مرحبًا', tr: 'Merhaba' }
+
+export function Hero({ mode, pair }: { mode: Mode, pair: Pair }) {
   return <div className={'art mode-' + mode} aria-hidden="true">
     <div className="halo blue-halo"/><div className="halo orange-halo"/>
     <Waves/>
@@ -57,8 +59,8 @@ export function Hero({ mode, pair }: { mode: Mode, pair: [string, string] }) {
         <div className="bud bud-right"><img src={buds} alt="" draggable="false" width="1536" height="1024" /></div>
       </>}
       {mode === 'pair' && <><Phone side={0}/><Phone side={1}/></>}
-      {mode === 'text' && <>{pair.map((text, i) =>
-        <div key={i} className={'speech-art tint-' + i}><span>{text}</span></div>)}</>}
+      {mode === 'text' && <>{pair.map((code, i) =>
+        <div key={i} className={'speech-art tint-' + i}><span>{greetings[code]}</span></div>)}</>}
     </div>
   </div>
 }
