@@ -2,7 +2,7 @@ import { FRAME_SAMPLES, sidelist } from '../shared/protocol'
 import type { Config, Problem, Side, Update } from '../shared/protocol'
 import type { AudioEngine } from './audio'
 import type { Access } from '../shared/relay'
-import { ListenerRelay, newKey } from './relay'
+import { ListenerRelay } from './relay'
 
 type Hooks = {
   event: (event: Update) => void
@@ -60,7 +60,7 @@ export class CloudLink {
   private prepared = false
   private running = false
 
-  constructor(private config: Config, private ticket: string | null, private fragmentKey: string | null, private hooks: Hooks) {}
+  constructor(private config: Config, private ticket: string | null, private hooks: Hooks) {}
   open(engine: AudioEngine) {
     if (this.config.mode !== 'pair') return this.start(engine)
     this.pairingTimeout = window.setTimeout(() => this.fail('pairing'), this.ticket ? 26_000 : 183_000)
@@ -94,12 +94,10 @@ export class CloudLink {
   }
 
   private async pair() {
-    const key = this.ticket ? this.fragmentKey : newKey()
-    if (!key) return this.fail('pairing')
     const body = this.ticket ? { action: 'join', ticket: this.ticket } : { action: 'create', config: this.config }
     const { grant, pair, ticket } = await request('room', body, this.join.signal) as Access
     if (this.gone) return
-    this.relay = new ListenerRelay(grant, key, {
+    this.relay = new ListenerRelay(grant, {
       paired: () => {
         clearTimeout(this.pairingTimeout)
         this.hooks.event({ type: 'paired', pair })
@@ -111,7 +109,7 @@ export class CloudLink {
       },
     })
     if (this.ticket) return
-    const url = location.origin + '/#listen=' + ticket + '&lang=' + pair[1] + '&k=' + key
+    const url = location.origin + '/#listen=' + ticket + '&lang=' + pair[1]
     const { default: QRCode } = await import('qrcode')
     const qr = await QRCode.toDataURL(url, { width: 480, margin: 3 })
     if (!this.gone) this.hooks.event({ type: 'invite', url, qr })

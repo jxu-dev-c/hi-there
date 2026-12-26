@@ -10,22 +10,70 @@ async function synthetic(page: Page, kind = 'mic') {
     const tracks: MediaStreamTrack[] = []
     const test = { opened: 0, frames: 0, get active() { return tracks.filter(t => t.readyState === 'live').length }, received: [0,0] }
     Object.assign(window, { probe: test })
-    const send = WebSocket.prototype.send
-    WebSocket.prototype.send = function(data) {
-      if (typeof data !== 'string') test.frames++
-      return send.call(this, data)
-    }
     const NativeSocket = window.WebSocket
     window.WebSocket = class extends NativeSocket {
       constructor(url: string | URL, protocols?: string | string[]) {
         super(url, protocols)
         this.addEventListener('message', e => {
-          if (e.data instanceof ArrayBuffer) {
-            const side = new DataView(e.data).getUint16(0, true)
-            test.received[side] = (test.received[side] ?? 0) + 1
-          }
+          if (e.data instanceof ArrayBuffer && new Uint8Array(e.data)[4]) test.received[1]!++
         })
       }
+    }
+    // Only replace the OpenAI peer, keeping real Web Audio, the production
+    // WebRTC negotiation logic, the guest WebSocket and relay in the test.
+    let index = 0
+    class Peer {
+      side = index++ % 2
+      iceGatheringState = 'complete'
+      localDescription?: RTCSessionDescriptionInit
+      context?: AudioContext
+      ontrack?: (event: { track: MediaStreamTrack }) => void
+      channel = {
+        readyState:'open', onmessage: undefined as ((msg: { data: string }) => void) | undefined,
+        send: () => { this.emit({type:'session.closed'}) },
+      }
+      createDataChannel() { return this.channel }
+      addTrack() {}
+      async createOffer() { return {type:'offer',sdp:'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'} }
+      async setLocalDescription(desc: RTCSessionDescriptionInit) { this.localDescription = desc }
+      emit(msg: object) { this.channel.onmessage?.({ data: JSON.stringify(msg) }) }
+      async setRemoteDescription() {
+        this.emit({ type:'session.started' })
+        const ctx = this.context = new AudioContext()
+        const dest = ctx.createMediaStreamDestination()
+        const oscillator = ctx.createOscillator()
+        const gain = ctx.createGain()
+        gain.gain.value = 0
+        oscillator.connect(gain).connect(dest)
+        oscillator.start()
+        void ctx.resume()
+        this.ontrack?.({ track:dest.stream.getAudioTracks()[0]! })
+        const words = this.side === 0 ? ['第一班火车','七点半发车。','你可以在车站买票。'] : ['What time',' is the first train',' to the airport?']
+        setTimeout(() => this.emit({type:'session.input_transcript.delta',delta:'请问，机场首班车几点出发？',start_ms:0,end_ms:60}), 75)
+        words.forEach((delta,i) => setTimeout(() => this.emit({
+          type:'session.output_transcript.delta',start_ms:i*180 + 120,end_ms:i*180 + 300,delta,
+        }),i*180 + 120))
+      }
+      close() { void this.context?.close(); this.context = undefined }
+    }
+    Object.defineProperty(window,'RTCPeerConnection',{value:Peer})
+    // Observe the speaker side after demultiplexing, never the raw microphone.
+    const connect = AudioNode.prototype.connect
+    const destinations = new WeakMap<AudioNode,number>()
+    Object.defineProperty(GainNode.prototype,'connect',{value:function(this:GainNode, other:AudioNode, output?:number, input?:number){
+      if(other instanceof ChannelMergerNode) destinations.set(this,input || 0)
+      else if (mode !== 'deny' && other instanceof AudioDestinationNode && this.gain.value > 0) destinations.set(this,0)
+      return Reflect.apply(connect,this,[other,output ?? 0,input ?? 0])
+    }})
+    Object.defineProperty(AudioBufferSourceNode.prototype,'connect',{value:function(this:AudioBufferSourceNode,other:AudioNode){
+      const side = destinations.get(other)
+      if (this.buffer?.length === 960 && side !== undefined) test.received[side]!++
+      return Reflect.apply(connect,this,[other])
+    }})
+    const nativeFetch = window.fetch
+    window.fetch = (input,init) => {
+      if (input === '/api/rtc' && String(init?.body).includes('"start"')) test.frames++
+      return nativeFetch(input,init)
     }
     const devices = new EventTarget()
     Object.defineProperty(navigator, 'mediaDevices', { value: devices })
@@ -98,6 +146,7 @@ test('sound test is local, streaming uses two channels, pause releases mic, resu
   await tap(page, '开始同传')
   await tap(page, '左右分明，开始同传')
   await waitForWords(page)
+  await expect.poll(async () => (await stats(page)).received.every(x => x > 0)).toBe(true)
   const s = await stats(page)
   expect(s.active).toBe(1)
   expect(s.received.every(x => x > 0)).toBe(true)
@@ -169,6 +218,7 @@ test('a guest receives only their language and never opens the microphone', asyn
     await expect(page.getByText('第一班火车七点半发车。你可以在车站买票。')).toBeVisible()
     await expect(guest.getByText('What time is the first train to the airport?')).toBeVisible()
     expect((await stats(page)).received[1]).toBe(0)
+    await expect.poll(async () => (await stats(guest)).received[1]).toBeGreaterThan(0)
     const listen = await stats(guest)
     expect(listen.opened).toBe(0)
     expect(listen.received[0]).toBe(0)

@@ -1,7 +1,8 @@
+import { randomUUID } from 'node:crypto'
 import { sidelist, validConfig } from '../shared/protocol.js'
 import type { Pair, Side } from '../shared/protocol.js'
 import { settings, problem } from './interpreter.js'
-import { cookie, DAY, permits } from './credentials.js'
+import { cookie, permits } from './credentials.js'
 
 export interface Ephemeral {
   get: (key: string) => Promise<unknown>
@@ -11,7 +12,7 @@ export interface Ephemeral {
 type Options = { secret: string, key: string, cache: Ephemeral, upstream?: typeof fetch }
 function result(status: number, data?: object, token?: string) {
   const headers = new Headers({ 'cache-control': 'private, no-store' })
-  if (token) headers.set('set-cookie', cookie + '=' + token + '; Path=/; Max-Age=' + 30*DAY + '; Secure; HttpOnly; SameSite=Strict')
+  if (token) headers.set('set-cookie', cookie + '=' + token + '; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Strict')
   return data ? Response.json(data, { status, headers }) : new Response(null, { status, headers })
 }
 const failure = (status: number, code: string) => result(status, { code })
@@ -43,7 +44,7 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
   const configured = !!key && secret.length >= 32
   const auth = permits(secret)
   const token = request.headers.get('cookie')?.split(/;\s*/).find(c => c.startsWith(cookie + '='))?.slice(cookie.length + 1)
-  const owner = configured && auth.valid('owner', token)
+  const owner = configured && token === auth.owner
   if (op === 'status' && request.method === 'GET') {
     return result(200, { transport: 'webrtc', configured, authorized: owner, local: false, pairing: true })
   }
@@ -55,17 +56,7 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
   const text = await request.text()
   if (!text || text.length > max) return failure(400, 'invalid')
   if (op === 'pair') {
-    if (!auth.valid('activate', text)) {
-      const ip = request.headers.get('x-vercel-forwarded-for') || request.headers.get('x-real-ip') || 'local'
-      const k = 'attempt:' + auth.id(ip + ':' + Math.floor(Date.now() / 60_000))
-      const n = Number(await cache.get(k) || 0)
-      if (n >= 5) return failure(429, 'limit')
-      if (!auth.acceptsPin(text)) {
-        await cache.set(k, n + 1, { ttl: 65, name: 'login attempts' })
-        return failure(401, 'auth')
-      }
-    }
-    return result(204, undefined, auth.issue('owner', 30*DAY))
+    return text === auth.access ? result(204, undefined, auth.owner) : failure(401, 'auth')
   }
   let body
   try { body = JSON.parse(text) } catch { return failure(400, 'invalid') }
@@ -73,20 +64,20 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
 
   if (op === 'room') {
     if (body.action === 'create' && owner && validConfig(body.config) && body.config.mode === 'pair') {
-      const ticket = auth.issue('room', 180)
-      const room = auth.id(ticket)
+      const ticket = randomUUID()
+      const room = randomUUID()
       const pair = body.config.pair
-      await cache.set('invite:' + room, { pair }, { ttl: 180, name: 'earpiece invitation' })
+      await cache.set('invite:' + ticket, { room, pair }, { ttl: 180, name: 'earpiece invitation' })
       return result(200, { ticket, pair, grant: auth.grant(room, 'host') })
     }
-    if (body.action !== 'join' || typeof body.ticket !== 'string' || !auth.valid('room', body.ticket)) {
+    if (body.action !== 'join' || !validId(body.ticket)) {
       return failure(403,'pairing')
     }
-    const room = auth.id(body.ticket)
-    const invite = await cache.get('invite:' + room) as { pair: Pair } | null
+    const invitation = 'invite:' + body.ticket
+    const invite = await cache.get(invitation) as { room: string, pair: Pair } | null
     if (!invite) return failure(410, 'pairing')
-    await cache.delete('invite:' + room)
-    return result(200, { pair: invite.pair, grant: auth.grant(room, 'guest') })
+    await cache.delete(invitation)
+    return result(200, { pair: invite.pair, grant: auth.grant(invite.room, 'guest') })
   }
 
   if (op !== 'rtc') return failure(404,'invalid')
@@ -95,7 +86,7 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
   // Short lease prevents accidental duplicate paid calls. Its TTL recovers if an
   // iPhone is killed before it can release the session. It is not an auth token.
   const lease = 'active-call'
-  const holder = auth.id(token! + '/' + body.id)
+  const holder = body.id
   const active = await cache.get(lease)
   if (body.action === 'release') {
     if (active === holder) await cache.delete(lease)

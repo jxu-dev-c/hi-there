@@ -13,7 +13,7 @@ function fixture() {
   const auth = permits(secret)
   const calls: { url:string, body: any }[] = []
   const store = new Map<string,unknown>()
-  const testOwner = cookie + '=' + auth.issue('owner', 60)
+  const testOwner = cookie + '=' + auth.owner
   const post = (route: string, body: object | string, grant = '', from = origin, fail = false) => {
     const request = new Request(origin + '/api/' + route,{
       method:'POST', headers: { origin: from, cookie: grant },body: typeof body === 'string' ? body : JSON.stringify(body),
@@ -35,11 +35,11 @@ function fixture() {
   return {post, testOwner, auth, calls, store}
 }
 
-test('owner invitation is scoped, expiring, same-origin, and never returned to JS', async () => {
+test('only the private shortcut authorizes a browser on the same origin', async () => {
   const f = fixture()
-  assert.equal((await f.post('pair', f.auth.issue('room',60))).status,401)
-  assert.equal((await f.post('pair', f.auth.issue('activate',-1))).status,401)
-  const token = f.auth.issue('activate',60)
+  assert.equal((await f.post('pair', randomUUID())).status,401)
+  assert.equal((await f.post('pair', 'invalid')).status,401)
+  const token = f.auth.access
   assert.equal((await f.post('pair',token,'','https://elsewhere.example')).status,403)
   const paired = await f.post('pair', token)
   assert.equal(paired.status,204)

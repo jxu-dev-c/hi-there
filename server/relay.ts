@@ -13,8 +13,7 @@ interface Presence { time: number, left: boolean }
 interface Window { time: number, packets: string[] }
 
 // Most pairs share a Fluid instance. When Vercel places them on separate
-// instances, a short regional buffer carries opaque, browser-encrypted packets.
-// The decryption key stays in the invitation fragment and never reaches this API.
+// instances, a short regional buffer smooths delivery between instances.
 export function createRelay() {
   const local = new Map<string, Endpoint>()
   return function attach(socket: WebSocket, secret: string, cache: Ephemeral) {
@@ -42,7 +41,7 @@ export function createRelay() {
       const end: Endpoint = {
         socket, paired: false, otherSeen: started,
         deliver(packet) {
-          if (packet.length < 32 || packet.readUInt32LE() <= seq) return
+          if (packet.length < 5 || packet.readUInt32LE() <= seq) return
           seq = packet.readUInt32LE()
           send(packet)
         },
@@ -58,7 +57,7 @@ export function createRelay() {
       const sync = async () => {
         const now = Date.now()
         if (done || syncing) return
-        if (now - lastSeen > 17_000 || now / 1000 >= grant.until) return socket.close(1008)
+        if (now - lastSeen > 17_000) return socket.close(1008)
         if (now - started >= 278_000 && !rotating) {
           rotating = true
           send('rotate')
@@ -85,7 +84,7 @@ export function createRelay() {
           if (dirty) {
             dirty = false
             await cache.set('frames:' + id, { time: now, packets: outgoing.slice() },
-              { ttl: 4, name: 'encrypted listener jitter buffer' })
+              { ttl: 4, name: 'listener jitter buffer' })
             lastWrite = now
           } else if (now - lastWrite > 1500) outgoing = []
           if (role === 'guest' || now % 800 < 200) {
@@ -111,7 +110,7 @@ export function createRelay() {
           if (cmd === 'bye') { rotating = false; socket.close(1000,'bye') }
           return
         }
-        if (!Buffer.isBuffer(data) || data.length < 32 || data.length > (role === 'guest' ? 512 : 8192)) {
+        if (!Buffer.isBuffer(data) || data.length < 5 || data.length > (role === 'guest' ? 512 : 8192)) {
           return socket.close(1008)
         }
         const peer = local.get(other)

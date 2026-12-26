@@ -94,7 +94,7 @@ export class AudioIssue extends Error {
 }
 export type Microphone = { id: string, name: string }
 interface AudioHooks {
-  frame: (data: ArrayBuffer, level: number) => void
+  frame: (level: number) => void
   interrupt: (code: Problem) => void
   blocked: (needsGesture: boolean) => void
 }
@@ -147,7 +147,7 @@ export class AudioEngine {
       if (this.closed || !this.stream) return
       await context.audioWorklet.addModule(workletUrl)
       if (this.closed) return
-      this.readPcm(this.stream, data => this.hooks.frame(data, rms(new Int16Array(data))))
+      this.readPcm(this.stream, data => this.hooks.frame(rms(new Int16Array(data))))
       const track = this.stream.getAudioTracks()[0]!
       track.onended = () => this.interrupted('mic')
       track.onmute = () => { this.mutedTimer = window.setTimeout(() => this.interrupted('interrupted'), 1400) }

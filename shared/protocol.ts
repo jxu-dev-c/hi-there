@@ -35,16 +35,11 @@ export const validConfig = (value: unknown): value is Config => {
 
 export type Problem = 'key' | 'quota' | 'limit' | 'offline' | 'unavailable' | 'slow' | 'expired'
   | 'busy' | 'missingPeer' | 'invalid' | 'idle' | 'pairing' | 'permission' | 'mic' | 'insecure' | 'audio'
-  | 'changed' | 'hidden' | 'mono' | 'interrupted' | 'auth' | 'noLan'
-export type Control =
-  | { type: 'host', config: Config }
-  | { type: 'join', ticket: string }
-  | { type: 'start' | 'pause' | 'end' | 'ping' }
-
+  | 'changed' | 'hidden' | 'mono' | 'interrupted' | 'auth'
 export type Update =
   | { type: 'invite', url: string, qr: string }
   | { type: 'paired', pair: Pair }
-  | { type: 'ready' | 'paused' | 'connecting' | 'ended' | 'pong' }
+  | { type: 'ready' | 'paused' | 'connecting' | 'ended' }
   | { type: 'caption', side: Side, delta: string, start: number, end: number }
   | { type: 'source', side: 'mic', delta: string, start: number, end: number }
   | { type: 'error', code: Problem }

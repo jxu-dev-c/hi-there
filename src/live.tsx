@@ -60,7 +60,7 @@ export function Live({ session, state, show }: Props) {
   const single = prefs.mode === 'pair'
   const [face, setFace] = useState(prefs.mode === 'text' || prefs.face)
   useEffect(() => { if (prefs.mode === 'stereo') setFace(prefs.face) }, [prefs.mode, prefs.face])
-  return <main className={'live' + (active ? '' : ' paused')}>
+  return <main lang={guest ? languages[prefs.pair[1]].tag : 'zh-Hans'} className={'live' + (active ? '' : ' paused')}>
     <header className="live-bar">
       <div className="status"><i/>{guest ? (active ? copy.live : copy.paused) : (active ? '同传中' : '已暂停')}<time>{duration(seconds)}</time></div>
       <div className="tools">

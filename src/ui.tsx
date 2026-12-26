@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import {
   AlertCircle, ArrowLeftRight, Check, ChevronDown, ChevronRight, Copy, Ear, Headphones, History,
-  Languages, LockKeyhole, Mic, MonitorSmartphone, ScanLine, Settings2, ShieldCheck, Smartphone,
+  Languages, Mic, MonitorSmartphone, ScanLine, Settings2, ShieldCheck, Smartphone,
   Trash2, Volume2, VolumeX, X, MessageSquareText, AudioLines, Sun, CheckCheck, Share,
 } from 'lucide-react'
 import { codes, languages, modes, sidelist } from '../shared/protocol'
@@ -173,13 +173,13 @@ export function Settings({ session, state, show }: Props) {
     <h3>语音与隐私</h3>
     <div className="rows"><div className="row"><Mark/>GPT-Live 1.2
       <small className="push">{state.status?.configured ? '已配置' : state.status ? '待配置' : '离线'}</small></div></div>
-    <p className="fine">{state.status?.transport === 'webrtc' ? '语音通过 WebRTC 直接发送至 OpenAI。' : '语音经本地服务实时发送至 OpenAI。'}两路翻译同时计费，每分钟合计约 0.10 美元。暂停或结束会关闭两路连接。</p>
+    <p className="fine">语音直接发送至 OpenAI。两路翻译同时计费，每分钟合计约 0.10 美元。暂停或结束会关闭两路连接。</p>
     <p className="fine">本应用不保存录音，译文仅保留在本页。开始前请征得对方同意。重要信息请当面核实。</p>
     <div className="version">Hi There　1.0</div>
   </>
 }
 
-export function Help({ mode, cloud }: { mode: Mode, cloud?: boolean }) {
+export function Help({ mode }: { mode: Mode }) {
   return <div className="guide">
     {mode === 'stereo' && <>
       <h3>1　按语言分配左右耳</h3><p>每个人戴上自己听懂的语言对应的耳机。用中间的箭头可以互换左右耳。</p>
@@ -187,7 +187,7 @@ export function Help({ mode, cloud }: { mode: Mode, cloud?: boolean }) {
       <h3>3　把手机放在两人中间</h3><p>优先使用 iPhone 内置麦克风。蓝牙通话模式可能合并左右声道，可改用有线立体声耳机或双机收听。</p>
     </>}
     {mode === 'pair' && <>
-      <h3>1　两台手机分别连接耳机</h3><p>{cloud ? '两台手机各自联网即可。主手机负责收音，另一台只收听自己的译文。' : '两台手机和 Mac 连接同一 Wi-Fi。初次使用请在 Mac 打开本地连接页，为两台手机配置 HTTPS。'}</p>
+      <h3>1　两台手机分别连接耳机</h3><p>两台手机各自联网即可。主手机负责收音，另一台只收听自己的译文。</p>
       <h3>2　对方扫码加入</h3><p>选择各自的语言，点击「连接另一台手机」。对方用相机扫码打开链接，自动进入同传。若系统阻止声音播放，轻点一次即可收听。</p>
       <h3>3　使用主手机收音</h3><p>主手机放在两人中间。翻译分别发送到各自的手机，另一台手机不采集声音。</p>
     </>}
@@ -293,34 +293,9 @@ export function PairView({ state }: Props) {
   </div>
 }
 
-export function ClaimView({ state, session }: Props) {
-  const [pin, setPin] = useState('')
-  const [message, setMessage] = useState('')
-  const [pending, setPending] = useState(false)
-  return <form className="claim" onSubmit={async e => {
-    e.preventDefault()
-    setPending(true)
-    try {
-      const status = await session.authorize(pin)
-      if (status !== 204) setMessage(status === 429 ? '尝试次数过多，请稍等一分钟。' : '配对码不正确，请重新输入。')
-    } catch { setMessage('连接中断，请确认 Mac 在线。') }
-    finally { setPending(false) }
-  }}>
-    <p className="intro">{state.status?.transport === 'webrtc' ? '请扫描私人测试二维码，或输入配套的 8 位测试码。无需输入 OpenAI 密钥。' : '请输入 Mac 连接页显示的 8 位配对码。手机上无需输入 OpenAI 密钥。'}</p>
-    <input type="text" aria-label="配对码" inputMode="numeric" autoComplete="one-time-code" maxLength={8} value={pin}
-      onChange={e => { setMessage(''); setPin(e.target.value.replace(/\D/g, '')) }} placeholder="00000000" />
-    {message && <p className="error-text" role="alert">{message}</p>}
-    <button className="primary" disabled={pin.length !== 8 || pending}><LockKeyhole size={19}/>{pending ? '配对中…' : '配对这台手机'}</button>
-  </form>
-}
-
 export function ErrorView({ state, session }: Props) {
   if (!state.issue) return null
-  const [heading, base] = issueText[state.issue]
-  const online = state.status?.transport === 'webrtc'
-  const detail = online && state.issue === 'offline' ? '请确认网络畅通，并允许 WebRTC 音频连接。换一个网络后可重试。'
-    : online && state.issue === 'key' ? '请检查 Vercel 生产环境的语音配置。'
-    : online && state.issue === 'missingPeer' ? '两路翻译已停止。请检查双方网络，保持页面在前台，重新扫码。' : base
+  const [heading, detail] = issueText[state.issue]
   return <Sheet title={heading} close={() => session.dismiss()} compact>
     <div className="error-view" role="alert"><AlertCircle className="warm" size={36}/><p>{detail}</p>
       <button className="secondary" onClick={() => session.dismiss()}>知道了</button></div>

@@ -1,6 +1,6 @@
 import { useEffect, useState, useSyncExternalStore } from 'react'
 import { createRoot } from 'react-dom/client'
-import { CheckView, ClaimView, ErrorView, Help, HistoryView, Home, LanguageSheet, PairView, Settings, Sheet } from './ui'
+import { CheckView, ErrorView, Help, HistoryView, Home, LanguageSheet, PairView, Settings, Sheet } from './ui'
 import type { View } from './ui'
 import { Guest, Live, Loading } from './live'
 import { Session } from './session'
@@ -26,7 +26,6 @@ function App() {
     {active ? <Live {...props}/> : guest ? <Guest {...props}/> : <Home {...props}/>}
     {loading && !guest ? <Sheet title="准备同传"  close={cancel} compact><Loading {...props}/></Sheet>
       : state.issue && !guest ? <ErrorView {...props}/>
-      : stage === 'authorize' ? <Sheet title="配对这台手机" close={cancel}><ClaimView {...props}/></Sheet>
       : view === 'route' ? <Sheet title="检查收听方式" close={close}>
         <div className="guide"><p>若两边都听到三声，先关闭单声道音频与空间音频。蓝牙通话模式也可能把声音合并，可选内置麦克风后重试，或换成有线耳机。</p></div>
         <button className="secondary" onClick={close}>返回试听</button>
@@ -39,7 +38,7 @@ function App() {
       : stage === 'invite' && !guest ? <Sheet title="扫码加入收听"  close={cancel}><PairView {...props}/></Sheet>
       : view === 'history' ? <Sheet title="对话记录" close={close}><HistoryView {...props}/></Sheet>
       : view === 'settings' ? <Sheet title="设置" close={close}><Settings {...props}/></Sheet>
-      : view === 'help' ? <Sheet title={guest ? 'Hi There' : '使用指南'} close={close}><Help mode={prefs.mode} cloud={state.status?.transport === 'webrtc'}/></Sheet>
+      : view === 'help' ? <Sheet title={guest ? 'Hi There' : '使用指南'} close={close}><Help mode={prefs.mode}/></Sheet>
       : typeof view === 'number' ? <LanguageSheet {...props} side={view} close={close}/> : null}
   </>
 }

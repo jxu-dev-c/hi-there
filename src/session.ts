@@ -4,11 +4,11 @@ import type { Levels, Microphone } from './audio'
 import { appendText, readPreferences } from './conversation'
 import type { Line, Preferences } from './conversation'
 import { isLanguage } from '../shared/protocol'
-import type { Control, Mode, Pair, Problem, Side, Update } from '../shared/protocol'
+import type { Mode, Pair, Problem, Side, Update } from '../shared/protocol'
 
-export type Stage = 'idle' | 'authorize' | 'opening' | 'check' | 'invite' | 'paired' | 'connecting'
+export type Stage = 'idle' | 'opening' | 'check' | 'invite' | 'paired' | 'connecting'
   | 'live' | 'paused' | 'guest' | 'left'
-type Status = { transport?: 'webrtc', authorized: boolean, configured: boolean, pairing: boolean, local: boolean }
+type Status = { authorized: boolean, configured: boolean }
 type Invite = { url: string, qr: string }
 interface State {
   stage: Stage
@@ -34,18 +34,13 @@ interface State {
 export class Session {
   private activation = new URLSearchParams(location.hash.slice(1)).get('activate')
   private cloud?: CloudLink
-  private fragmentKey = new URLSearchParams(location.hash.slice(1)).get('k')
   private ticket = new URLSearchParams(location.hash.slice(1)).get('listen')
   private state: State
   private listeners = new Set<() => void>()
-  private socket?: WebSocket
   private engine?: AudioEngine
   private wake?: WakeLockSentinel
   private timers: number[] = []
-  private heartbeat?: number
-  private readyTimer?: number
   private clock?: number
-  private lastPacket = 0
   private generation = 0
   private since = 0
   private elapsed = 0
@@ -91,8 +86,9 @@ export class Session {
     } else if (this.activation) {
       const token = this.activation
       this.activation = null
-      void this.authorize(token).then(code => {
-        if (code !== 204) { void this.status(); this.set({ stage: 'authorize' }) }
+      void fetch('/api/pair', { method: 'POST', body: token }).then(async r => {
+        if (r.ok) await this.status()
+        else this.problem('auth')
       }).catch(() => this.problem('offline'))
     } else void this.status()
     document.addEventListener('visibilitychange', this.onHide)
@@ -113,13 +109,13 @@ export class Session {
   private onHide = (event: Event) => {
     if (event.type !== 'pagehide' && !document.hidden) return
     this.forgetRoute()
-    if (['idle', 'authorize', 'guest', 'left'].includes(this.state.stage)) return
+    if (['idle', 'guest', 'left'].includes(this.state.stage)) return
     if (this.state.guest) return this.problem('hidden')
     if (this.state.stage === 'paused') return
     if (this.state.stage === 'live') this.pause('hidden')
     else this.problem('hidden')
   }
-  private onOffline = () => { if (this.socket || this.cloud) this.problem('offline') }
+  private onOffline = () => { if (this.cloud) this.problem('offline') }
   private onOnline = () => { void this.status() }
   private async status() {
     try {
@@ -127,15 +123,6 @@ export class Session {
       if (!res.ok) return
       this.set({ status: await res.json() })
     } catch { this.set({ status: undefined }) }
-  }
-  async authorize(pin: string) {
-    const r = await fetch('/api/pair', { method: 'POST', body: pin, signal: AbortSignal.timeout(6000) })
-    if (r.ok) {
-      await this.status()
-      if (!this.state.status?.authorized) return 401
-      if (this.state.stage === 'authorize') this.set({ stage: this.continuing ? 'paused' : 'idle', issue: undefined })
-    }
-    return r.status
   }
   configure(patch: Partial<Preferences>) {
     const prefs = { ...this.state.prefs, ...patch }
@@ -155,9 +142,8 @@ export class Session {
     if (!['idle', 'guest', 'paused', 'check'].includes(stage)) return
     if (!test && !navigator.onLine) return this.problem('offline')
     if (!guest && !test && !recheck) {
-      if (status && !status.authorized) return this.set({ stage: 'authorize', issue: undefined })
+      if (status && !status.authorized) return this.set({ issue: 'auth' })
       if (status && !status.configured) { void this.status(); return this.set({ issue: 'key' }) }
-      if (prefs.mode === 'pair' && status && !status.pairing) return this.set({ issue: 'noLan' })
     }
     this.testOnly = test
     this.continuing = resume
@@ -166,12 +152,9 @@ export class Session {
     const mode = test ? 'stereo' : prefs.mode
     this.set({ stage: 'opening', issue: undefined, invite: undefined, tested: 0, speaking: undefined, review: false })
     const engine = this.engine = new AudioEngine({
-      frame: (frame, level) => {
+      frame: level => {
         if (generation !== this.generation) return
         this.meter(level)
-        if (!this.active || this.socket?.readyState !== WebSocket.OPEN) return
-        if (this.socket.bufferedAmount > 64000) return this.problem('slow')
-        this.socket.send(frame)
       },
       blocked: needsTap => {
         if (generation === this.generation) this.set({ needsTap })
@@ -193,7 +176,7 @@ export class Session {
         }
         this.set({ stage: 'check' })
         if (engine.bus?.stereo) this.sequence()
-      } else if (resume && (this.cloud || this.socket?.readyState === WebSocket.OPEN)) this.startLive()
+      } else if (resume && this.cloud) this.startLive()
       else this.connect(mode)
     } catch (err) {
       if (generation === this.generation) this.problem(err instanceof AudioIssue ? err.code : 'audio')
@@ -241,7 +224,7 @@ export class Session {
     this.cancelSounds()
     if (this.testOnly) {
       const { status } = this.state
-      if (status && !status.authorized) { this.cancel(); this.set({ stage: 'authorize' }); return }
+      if (status && !status.authorized) { this.cancel(); this.set({ issue: 'auth' }); return }
       if (status && !status.configured) { this.cancel(); this.set({ issue: 'key' }); return }
       this.testOnly = false
     }
@@ -251,56 +234,21 @@ export class Session {
   isTest() { return this.testOnly }
   private startLive() {
     if (this.cloud && this.engine) return void this.cloud.start(this.engine)
-    if (this.socket?.readyState === WebSocket.OPEN) {
-      this.set({ stage: 'connecting', issue: undefined })
-      this.send({ type: 'start' })
-    } else this.connect(this.state.prefs.mode)
+    this.connect(this.state.prefs.mode)
   }
   private connect(mode: Mode) {
     this.disconnect()
+    if (!this.engine || !this.state.status) return this.problem('offline')
+    if (!this.ticket && !window.RTCPeerConnection) return this.problem('audio')
     this.set({ stage: 'connecting' })
-    const { prefs, guest, status } = this.state
-    if (status?.transport === 'webrtc' && this.engine) {
-      if (!window.RTCPeerConnection) return this.problem('audio')
-      const link: CloudLink = new CloudLink({ mode, pair: prefs.pair }, this.ticket, this.fragmentKey, {
-        event: msg => { if (this.cloud === link) this.event(msg) },
-        play: (side, frame) => {
-          if (this.cloud === link && this.active) this.play(side, new Int16Array(frame))
-        },
-      })
-      this.cloud = link
-      return link.open(this.engine)
-    }
-    if (!status) return this.problem('offline')
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:'
-    const socket = this.socket = new WebSocket(proto + '//' + location.host + '/api/live')
-    socket.binaryType = 'arraybuffer'
-    this.lastPacket = Date.now()
-    this.readyTimer = window.setTimeout(() => { if (this.socket === socket) this.problem('slow') }, 18_000)
-    socket.onopen = () => {
-      if (this.socket !== socket) return
-      this.send(guest
-        ? { type: 'join', ticket: this.ticket || '' }
-        : { type: 'host', config: { pair: prefs.pair, mode } })
-      this.heartbeat = window.setInterval(() => {
-        if (Date.now() - this.lastPacket > 17_000) return this.problem('offline')
-        this.send({ type: 'ping' })
-      }, 5000)
-    }
-    socket.onclose = () => { if (this.socket === socket) this.problem('offline') }
-    socket.onmessage = ({ data }) => {
-      if (this.socket !== socket) return
-      this.lastPacket = Date.now()
-      if (data instanceof ArrayBuffer) {
-        if (!this.active || data.byteLength < 4 || data.byteLength % 2) return
-        const side = new DataView(data).getUint16(0, true) as Side
-        if (side !== 0 && side !== 1) return
-        if (mode === 'text' || (mode === 'pair' && side !== (guest ? 1 : 0))) return
-        this.play(side, new Int16Array(data, 2))
-      } else {
-        try { this.event(JSON.parse(data)) } catch { this.problem('invalid') }
-      }
-    }
+    const link: CloudLink = new CloudLink({ mode, pair: this.state.prefs.pair }, this.ticket, {
+      event: msg => { if (this.cloud === link) this.event(msg) },
+      play: (side, frame) => {
+        if (this.cloud === link && this.active) this.play(side, new Int16Array(frame))
+      },
+    })
+    this.cloud = link
+    link.open(this.engine)
   }
   unlock() { this.engine?.unlock() }
   private play(side: Side, pcm: Int16Array) {
@@ -309,18 +257,13 @@ export class Session {
     if (this.state.guest) this.meter(0)
     try { this.engine?.bus?.play(side, pcm) } catch { this.problem('slow') }
   }
-  private send(message: Control) {
-    if (this.socket?.readyState === WebSocket.OPEN) this.socket.send(JSON.stringify(message))
-  }
   private event(msg: Update) {
     const { guest, prefs } = this.state
     switch (msg.type) {
       case 'invite':
-        clearTimeout(this.readyTimer)
         this.set({ stage: 'invite', invite: msg })
         break
       case 'paired':
-        clearTimeout(this.readyTimer)
         this.set({ stage: 'paired', invite: undefined, prefs: { ...prefs, pair: msg.pair } })
         if (!guest) this.startLive()
         break
@@ -328,7 +271,6 @@ export class Session {
         if (this.engine) this.set({ stage: 'connecting' })
         break
       case 'ready':
-        clearTimeout(this.readyTimer)
         if (!this.engine || document.hidden) { this.pause('hidden'); return }
         if (!this.continuing) {
           this.elapsed = 0
@@ -375,7 +317,6 @@ export class Session {
   pause(reason?: Problem) {
     if (!this.active && this.state.stage !== 'connecting') return
     this.cloud?.pause()
-    this.send({ type: 'pause' })
     this.pauseLocal(reason)
   }
   private pauseLocal(reason?: Problem) {
@@ -399,14 +340,6 @@ export class Session {
   private disconnect() {
     this.cloud?.close()
     this.cloud = undefined
-    clearInterval(this.heartbeat)
-    clearTimeout(this.readyTimer)
-    const socket = this.socket
-    this.socket = undefined
-    if (socket) {
-      if (socket.readyState === WebSocket.OPEN) socket.send('{"type":"end"}')
-      socket.close()
-    }
   }
   private releaseAudio() {
     this.stopClock()
@@ -423,11 +356,6 @@ export class Session {
     this.releaseAudio()
     this.disconnect()
     this.checkedRoute = ''
-    if (issue === 'auth' && !guest) {
-      void this.status()
-      this.set({ issue: undefined, stage: 'authorize', input: 0, output: [0, 0], invite: undefined })
-      return
-    }
     this.set({
       issue, stage: guest ? 'left' : inCall ? 'paused' : 'idle',
       input: 0, output: [0, 0], invite: undefined, speaking: undefined,

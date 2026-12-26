@@ -20,7 +20,7 @@ function synth(voice: string, rate: number, text: string) {
   return execFileSync('ffmpeg', ['-loglevel', 'error', '-i', file, '-ar', '24000', '-ac', '1', '-f', 's16le', '-'])
 }
 const silence = (ms: number) => Buffer.alloc(ms * 48)
-const app = remote ? { url: 'https://hi-there-ashy.vercel.app', close: async () => {} } : await gateway({ port: 0, configured: true })
+const app = remote ? { url: 'https://hi-there-ashy.vercel.app', close: async () => {} } : await gateway({ port: 0 })
 const browser = await (process.argv.includes('--chromium') ? chromium : webkit).launch()
 try {
   const fare = process.argv.includes('--fare')
@@ -36,27 +36,11 @@ try {
   page.on('pageerror', e => console.warn('Page error', e.message))
   await page.addInitScript('window.__name = (thing) => thing')
   await page.addInitScript(encoded => {
-    const Native = window.WebSocket
     let startInput: () => void
     let mic: MediaStreamTrack | undefined
     let start = 0
     const stats = { frames: 0, first: [-1, -1], voiced: [0, 0], peak: [0, 0], intervals: [[], []] as number[][], get closed() { return mic?.readyState === 'ended' } }
     Object.assign(window, { smoke: stats })
-    window.WebSocket = class extends Native {
-      constructor(url: string | URL, protocols?: string | string[]) {
-        super(url, protocols)
-        this.addEventListener('message', ({ data }) => {
-          if (typeof data === 'string' && JSON.parse(data).type === 'ready') {
-            start = performance.now()
-            startInput()
-          }
-        })
-      }
-      send(data: string | Blob | BufferSource) {
-        if (typeof data !== 'string') stats.frames++
-        super.send(data)
-      }
-    }
     const connect = AudioNode.prototype.connect
     const observe = new MutationObserver(() => {
       if (!start && document.querySelector('.live:not(.paused)')) {
@@ -115,7 +99,7 @@ try {
     Object.assign(window, { syntheticReady: true })
   }, input.toString('base64'))
   if (remote) {
-    const proof = permits(readFileSync('.local/cloud-issuer', 'utf-8')).issue('activate', 90)
+    const proof = permits(readFileSync('.local/cloud-issuer', 'utf-8')).access
     const res = await page.request.post(app.url + '/api/pair', {headers: {origin: app.url},data:proof})
     assert.equal(res.status(), 204)
   }
@@ -191,7 +175,7 @@ try {
     assert.doesNotMatch(captions[0] || '', /how much|fare|cost|price/i)
     assert.match(captions[1] || '', /七点半|7[:：]30|7点半/)
   }
-  assert.ok(stats.closed && (remote ? stats.frames === 0 : stats.frames > 350))
+  assert.ok(stats.closed)
   assert.ok(stats.voiced.every((n: number) => n > 20))
   assert.ok(stats.first[1] > 0 && stats.first[0] > stats.first[1])
 } finally {
