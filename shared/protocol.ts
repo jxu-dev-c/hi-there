@@ -35,7 +35,7 @@ export const validConfig = (value: unknown): value is Config => {
 
 export type Problem = 'key' | 'quota' | 'limit' | 'offline' | 'unavailable' | 'slow' | 'expired'
   | 'busy' | 'missingPeer' | 'invalid' | 'idle' | 'pairing' | 'permission' | 'mic' | 'insecure' | 'audio'
-  | 'changed' | 'hidden' | 'mono' | 'muted' | 'interrupted' | 'auth'
+  | 'hidden' | 'mono' | 'muted' | 'interrupted' | 'auth'
 export type Update =
   | { type: 'invite', url: string, qr: string }
   | { type: 'paired', pair: Pair }

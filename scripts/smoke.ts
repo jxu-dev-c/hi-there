@@ -45,7 +45,11 @@ try {
     const observe = new MutationObserver(() => {
       if (!start && document.querySelector('.handoff .live-actions, .live:not(.paused)')) {
         start = performance.now()
+        // A device list refresh must not interrupt either speaker.
+        const notifyDevices = () => navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
+        notifyDevices()
         startInput()
+        setTimeout(notifyDevices, 7000)
       }
     })
     observe.observe(document, { subtree: true, childList: true })

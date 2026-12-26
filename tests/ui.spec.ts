@@ -73,7 +73,10 @@ async function synthetic(page: Page, kind = 'mic') {
     }})
     const nativeFetch = window.fetch
     window.fetch = (input,init) => {
-      if (input === '/api/rtc' && String(init?.body).includes('"start"')) test.frames++
+      if (input === '/api/rtc' && String(init?.body).includes('"start"')) {
+        test.frames++
+        if (mode === 'device-notice') navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
+      }
       return nativeFetch(input,init)
     }
     const devices = new EventTarget()
@@ -243,25 +246,37 @@ test('sound test is local, streaming uses two channels, pause releases mic, resu
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('第一班')
 })
 
-test('text-only never receives PCM, captions can flip, device changes pause the call', async ({ page }) => {
+test('a device notification during Start does not interrupt the first sentence or the reply', async ({ page }) => {
+  await synthetic(page, 'device-notice')
+  await page.goto('/')
+  await tap(page, 'Start')
+  await waitForWords(page)
+  const before = await stats(page)
+  await page.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')))
+  await expect.poll(async () => (await stats(page)).received.every((n, i) => n > before.received[i]! + 5)).toBe(true)
+  expect(await stats(page)).toMatchObject({ opened: 1, active: 1, frames: 1 })
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+  await tap(page, '结束')
+})
+
+test('text-only keeps translating through device notifications without playing audio', async ({ page }) => {
   await synthetic(page)
   await page.goto('/')
   await chooseMode(page, '仅看字幕')
   await page.reload()
   await expect(page.locator('.mode-text')).toBeVisible()
   await tap(page, 'Start')
+  await expect(button(page,'暂停')).toBeVisible()
+  await page.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')))
   await waitForWords(page)
   expect((await stats(page)).received).toEqual([0,0])
   await expect(page.locator('.flipped')).toHaveCount(1)
   await capture(page,'face')
   await tap(page,'翻转对方的字幕')
   await expect(page.locator('.flipped')).toHaveCount(0)
-  await page.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')))
-  await expect(page.getByText('音频设备已变化')).toBeVisible()
-  await tap(page,'知道了')
-  await expect(button(page,'继续同传')).toBeVisible()
-  expect((await stats(page)).active).toBe(0)
+  expect((await stats(page)).active).toBe(1)
   await tap(page,'结束')
+  expect((await stats(page)).active).toBe(0)
 })
 
 test('a guest receives only their language and never opens the microphone', async ({ page, browser, baseURL }) => {
@@ -284,6 +299,7 @@ test('a guest receives only their language and never opens the microphone', asyn
     await guest.goto(url!)
     // No tap on either device after the guest opens the invitation URL.
     await expect(button(guest, 'Join')).toHaveCount(0)
+    await guest.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')))
     await expect(page.getByText('第一班火车七点半发车。你可以在车站买票。')).toBeVisible()
     await expect(guest.getByText('What time is the first train to the airport?')).toBeVisible()
     expect((await stats(page)).received[1]).toBe(0)

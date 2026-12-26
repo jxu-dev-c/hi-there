@@ -106,7 +106,6 @@ export class AudioEngine {
   private sinks: HTMLAudioElement[] = []
   private closed = false
   private guarding = false
-  private deviceTimer?: number
   private mutedTimer?: number
   bus?: OutputBus
   devices: Microphone[] = []
@@ -134,31 +133,26 @@ export class AudioEngine {
       context.onstatechange = report
       void resume.then(report, report)
       window.setTimeout(report, 220)
-      this.guarding = true
-      navigator.mediaDevices?.addEventListener('devicechange', this.routeChanged)
       return
     }
     await resume
     if (this.closed) return
-    if (!guest) {
-      if (!navigator.mediaDevices?.getUserMedia || !context.audioWorklet) throw new AudioIssue('insecure')
-      await this.microphone(mic)
-      if (this.closed || !this.stream) return
-      await context.audioWorklet.addModule(workletUrl)
-      if (this.closed) return
-      this.readPcm(this.stream, data => this.hooks.frame(rms(new Int16Array(data))))
-      const track = this.stream.getAudioTracks()[0]!
-      track.onended = () => this.interrupted('mic')
-      track.onmute = () => { this.mutedTimer = window.setTimeout(() => this.interrupted('interrupted'), 1400) }
-      track.onunmute = () => clearTimeout(this.mutedTimer)
-    }
+    if (!navigator.mediaDevices?.getUserMedia || !context.audioWorklet) throw new AudioIssue('insecure')
+    await this.microphone(mic)
+    if (this.closed || !this.stream) return
+    await context.audioWorklet.addModule(workletUrl)
+    if (this.closed) return
+    this.readPcm(this.stream, data => this.hooks.frame(rms(new Int16Array(data))))
+    const track = this.stream.getAudioTracks()[0]!
+    track.onended = () => this.interrupted('mic')
+    track.onmute = () => { this.mutedTimer = window.setTimeout(() => this.interrupted('interrupted'), 1400) }
+    track.onunmute = () => clearTimeout(this.mutedTimer)
     if (context.state !== 'running') await context.resume()
     if (this.closed) return
     this.guarding = true
     context.onstatechange = () => {
       if (context.state !== 'running') this.interrupted('interrupted')
     }
-    navigator.mediaDevices?.addEventListener('devicechange', this.routeChanged)
   }
 
   get canPlay() { return this.ctx?.state === 'running' }
@@ -236,22 +230,13 @@ export class AudioEngine {
     this.selected = this.stream.getAudioTracks()[0]?.getSettings().deviceId || ''
   }
 
-  private routeChanged = () => {
-    if (!this.guarding) return
-    // Coalesce the input and output notifications for one Bluetooth change.
-    this.bus?.clear()
-    clearTimeout(this.deviceTimer)
-    this.deviceTimer = window.setTimeout(() => this.interrupted('changed'), 50)
-  }
   private interrupted(code: Problem) {
     if (!this.closed && this.guarding) this.hooks.interrupt(code)
   }
   close() {
     this.closed = true
     this.guarding = false
-    clearTimeout(this.deviceTimer)
     clearTimeout(this.mutedTimer)
-    navigator.mediaDevices?.removeEventListener('devicechange', this.routeChanged)
     for (const capture of this.captures) {
       capture.port.close()
       capture.disconnect()
