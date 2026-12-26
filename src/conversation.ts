@@ -6,28 +6,17 @@ export interface Preferences extends Config {
   awake: boolean
 }
 export const defaults: Preferences = {
-  pair: ['zh', 'en'], mode: 'pair', volume: 0.85, awake: true,
+  pair: ['zh', 'en'], mode: 'pocket', volume: 0.85, awake: true,
 }
 export function readPreferences(): Preferences {
   try {
-    const key = 'hi-there:preferences'
-    const stored = localStorage.getItem(key)
+    const stored = localStorage.getItem('hi-there:preferences')
     if (!stored) return defaults
-    const p = JSON.parse(stored)
-    const config = { pair: p.pair, mode: p.mode === 'text' || p.mode === 'pocket' ? p.mode : 'pair' }
-    if (!validConfig(config)) return defaults
-    const volume = p.volume ?? (p.mode === 'pair' ? p.volumes?.[0] : undefined)
-    const prefs = {
-      ...config,
-      volume: typeof volume === 'number' && volume >= 0 && volume <= 1 ? volume : defaults.volume,
-      awake: typeof p.awake === 'boolean' ? p.awake : defaults.awake,
-    }
-    // Preserve the language pair across upgrades, dropping obsolete settings.
-    if (p.mode !== config.mode || !('volume' in p)) {
-      try { localStorage.setItem(key, JSON.stringify(prefs)) } catch { /* Memory only. */ }
-    }
-    return prefs
-  } catch { return defaults }
+    const prefs: Preferences = JSON.parse(stored)
+    if (validConfig(prefs) && typeof prefs.volume === 'number' && prefs.volume >= 0 && prefs.volume <= 1
+      && typeof prefs.awake === 'boolean') return prefs
+  } catch { /* Storage may be unavailable or malformed. */ }
+  return defaults
 }
 
 export type Line = {

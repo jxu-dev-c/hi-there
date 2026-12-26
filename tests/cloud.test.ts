@@ -7,7 +7,7 @@ import { login } from '../server/google'
 import { fakeGoogle } from './google'
 
 const origin = 'https://app.example'
-const config = { pair: ['zh','en'], mode:'pair' }
+const config = { pair: ['zh','en'], mode:'text' }
 const sdp = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
 const input = { action:'start', config, offers: [sdp,sdp], id:randomUUID() }
 async function fixture() {
@@ -82,9 +82,32 @@ test('failed upstream handshake is sanitized and releases the lease', async () =
   assert.deepEqual(await result.json(),{code:'key'})
   assert.equal(f.store.size,0)
 })
+test('only pocket devices can pair and only a joined pocket room can start voice translation', async () => {
+  const f = await fixture()
+  const retired = { ...config, mode: 'pair' }
+  const id = randomUUID()
+  const grant = f.auth.grant(id, 'host')
+  const join = () => f.post('room', { action: 'join', ticket: id })
+  for (const invalid of [config, retired]) {
+    assert.equal((await f.post('room', { action: 'create', config: invalid }, f.testOwner)).status, 400)
+  }
+  assert.equal((await f.post('rtc', { ...input, config: { ...config, mode: 'pocket' } }, f.testOwner)).status, 410)
+  assert.equal((await f.post('rtc', { ...input, config: retired }, f.testOwner)).status, 400)
+  assert.equal(f.store.size, 0)
+  f.store.set('room:' + id, { ...retired, joined: false, reverse: false })
+  assert.equal((await join()).status, 410)
+  f.store.set('room:' + id, { ...retired, joined: true, reverse: false, until: Date.now() + 120_000 })
+  assert.equal((await join()).status, 410)
+  for (const action of ['start', 'heartbeat']) {
+    assert.equal((await f.post('rtc', { ...input, action, id, grant, config: retired }, f.testOwner)).status, 410)
+  }
+  assert.equal(f.store.has('active-call'), false)
+  assert.equal(f.calls.length, 0)
+})
+
 test('a single listener can answer a ticket without an owner cookie or model access',async () => {
   const f = await fixture()
-  const create = {action:'create',config:{...config, mode:'pair'},offer:sdp}
+  const create = {action:'create',config:{...config, mode:'pocket'},role:'host'}
   assert.equal((await f.post('room',create)).status,401)
   const {ticket,grant} = await (await f.post('room',create,f.testOwner)).json()
   const join = () => f.post('room',{action:'join', ticket})
@@ -106,18 +129,18 @@ test('a single listener can answer a ticket without an owner cookie or model acc
   assert.equal(f.calls.length,0)
 })
 
-for (const mode of ['pair', 'pocket']) {
-  test(mode + ' grants the scanned role immediately and expires two minutes after End', async t => {
+for (const role of ['host', 'guest']) {
+  test('pocket pairing initiated by ' + role + ' grants the scanned role immediately and expires two minutes after End', async t => {
     const f = await fixture()
-    const create = { action: 'create', config: { ...config, mode }, role: mode === 'pocket' ? 'guest' : 'host' }
+    const create = { action: 'create', config: { ...config, mode: 'pocket' }, role }
     assert.equal((await f.post('room', create)).status, 401)
     const owner = await (await f.post('room', create, f.testOwner)).json()
     const join = () => f.post('room', { action: 'join', ticket: owner.ticket })
     const scanner = await (await join()).json()
-    const grant = mode === 'pocket' ? scanner.grant : owner.grant
+    const grant = role === 'guest' ? scanner.grant : owner.grant
     assert.equal(grant.role, 'host')
     const call = { ...input, config: create.config, id: grant.room, grant }
-    const caller = mode === 'pocket' ? '' : f.testOwner
+    const caller = role === 'guest' ? '' : f.testOwner
     const finish = async () => {
       assert.equal((await f.post('rtc', { ...call, action:'release' }, caller)).status,204)
       assert.equal((await f.post('room', { action:'finish', grant })).status,204)

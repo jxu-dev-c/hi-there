@@ -67,11 +67,12 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
 
   const { grant, action } = body
   if (op === 'room') {
-    if (action === 'create' && !owner) return failure(401, 'auth')
-    if (action === 'create' && validConfig(body.config) && body.config.mode !== 'text') {
+    if (action === 'create') {
+      if (!owner) return failure(401, 'auth')
+      if (!validConfig(body.config) || body.config.mode !== 'pocket') return failure(400, 'invalid')
       const ticket = randomUUID()
       const { pair, mode } = body.config
-      const reverse = mode === 'pocket' && body.role === 'guest'
+      const reverse = body.role === 'guest'
       await saveRoom(cache, ticket, { pair, mode, reverse, joined: false })
       return result(200, { ticket, pair, mode, grant: auth.grant(ticket, reverse ? 'guest' : 'host') })
     }
@@ -106,8 +107,9 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
   }
   const room = paired ? await roomFor(cache, holder) : undefined
   if (paired && !room?.joined) return failure(410, 'pairing')
-  if (!owner && (!room?.reverse || room.mode !== 'pocket')) return failure(401, 'auth')
-  if (room && action === 'start' && body.config?.mode !== room.mode) return failure(401, 'auth')
+  if (!owner && !room?.reverse) return failure(401, 'auth')
+  if (action === 'start' && room && body.config?.mode !== room.mode) return failure(401, 'auth')
+  if (action === 'start' && !room && body.config?.mode === 'pocket') return failure(410, 'pairing')
   if (room?.until && action === 'heartbeat') return failure(410, 'pairing')
   if (!validId(body.id)) return failure(400, 'invalid')
   // Short lease prevents accidental duplicate paid calls. Its TTL recovers if an

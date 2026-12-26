@@ -79,7 +79,6 @@ async function synthetic(page: Page, kind = 'mic') {
     window.fetch = (input,init) => {
       if (input === '/api/rtc' && String(init?.body).includes('"start"')) {
         test.frames++
-        if (mode === 'device-notice') navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
       }
       return nativeFetch(input,init)
     }
@@ -167,26 +166,32 @@ test('logout persists and old activation links never start a microphone or paid 
   })
   await login.click()
   await page.getByRole('link', { name: 'Test account' }).click()
-  await expect(button(page, 'Start')).toBeVisible()
+  await expect(button(page, '我有两台设备')).toBeVisible()
   await page.reload()
-  await expect(button(page, 'Start')).toBeVisible()
+  await expect(button(page, '我有两台设备')).toBeVisible()
   expect(await page.evaluate(() => document.cookie)).not.toContain('hi-session')
 })
 
-test('losing the host session closes the mic and returns to Google login', async ({ page, baseURL }) => {
-  await synthetic(page)
-  await page.goto('/')
-  await expect(button(page, 'Start')).toBeVisible()
-  const logout = await page.request.post('/api/logout', { headers: { origin: baseURL! } })
-  expect(logout.status()).toBe(204)
-  await tap(page, 'Start')
-  await expect(page.getByRole('alert')).toContainText('登录已过期')
-  await expect(page.getByRole('link', { name: '使用 Google 登录' })).toBeVisible()
-  expect(await stats(page)).toMatchObject({ active: 0, frames: 0 })
-})
+for (const mode of ['pocket', 'text']) {
+  test('expired login stops ' + mode + ' and returns to Google login', async ({ page, baseURL }) => {
+    await synthetic(page)
+    await page.goto('/')
+    const pocket = mode === 'pocket'
+    await tap(page, pocket ? '我有两台设备' : '只有一台，改用字幕')
+    const logout = await page.request.post('/api/logout', { headers: { origin: baseURL! } })
+    expect(logout.status()).toBe(204)
+    const rejected = page.waitForResponse(r => r.url().endsWith(pocket ? '/api/room' : '/api/rtc'))
+    await tap(page, pocket ? '收音机' : 'Start')
+    expect((await rejected).status()).toBe(401)
+    await expect(page.getByRole('alert')).toContainText('登录已过期')
+    await expect(page.getByRole('link', { name: '使用 Google 登录' })).toBeVisible()
+    expect(await stats(page)).toMatchObject({ active: 0, opened: pocket ? 0 : 1, frames: pocket ? 0 : 1 })
+  })
+}
 
-test('home has only two native language menus, Start, and settings at every screen size', async ({ page }) => {
+test('caption mode has only two native language menus, Start, and settings at every screen size', async ({ page }) => {
   await page.goto('/')
+  await tap(page, '只有一台，改用字幕')
   await expect(page.getByRole('button')).toHaveCount(2)
   await expect(page.getByRole('combobox')).toHaveCount(2)
   await expect(menu(page, 'I speak')).toHaveValue('zh')
@@ -212,9 +217,9 @@ test('home has only two native language menus, Start, and settings at every scre
   await page.emulateMedia({ colorScheme:'dark' })
   await capture(page, 'dark')
   await tap(page, '设置')
-  await expect(page.getByRole('group',{name:'收听方式'}).getByRole('button')).toHaveCount(3)
-  await expect(button(page,'双机收听')).toHaveAttribute('aria-pressed','true')
-  await expect(button(page,'仅看字幕')).toBeVisible()
+  await expect(page.getByRole('group',{name:'收听方式'}).getByRole('button')).toHaveCount(2)
+  await expect(button(page,'仅看字幕')).toHaveAttribute('aria-pressed','true')
+  await expect(button(page,'口袋同传')).toBeVisible()
   await capture(page,'settings')
   await page.getByRole('switch',{name:'同传时保持屏幕常亮'}).click()
   await tap(page,'对话记录')
@@ -223,29 +228,17 @@ test('home has only two native language menus, Start, and settings at every scre
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
-test('one Start opens a QR invitation, closing it releases the host mic without a paid connection', async ({ page }) => {
+test('pocket is the default and settings offer only pocket and captions', async ({ page }) => {
   await synthetic(page)
   await page.goto('/')
-  await expect(page.locator('.mode-pair')).toBeVisible()
-  await tap(page,'Start')
-  await expect(page.getByText('扫码加入收听')).toBeVisible()
-  await expect(page.locator('.invite img')).toBeVisible()
-  expect(await stats(page)).toMatchObject({frames:0,opened:1,active:1,echoCancellation:true,played:0})
-  await tap(page,'关闭')
-  expect(await stats(page)).toMatchObject({frames:0,active:0})
-})
-
-test('upgrading retains languages, forgets the retired mode, and uses one local volume', async ({ page }) => {
-  await page.goto('/')
-  await page.evaluate(() => localStorage.setItem('hi-there:preferences',JSON.stringify({
-    mode:'stereo', pair:['zh','fr'], volumes:[0.4,0.2], face:true, awake:false, mic:'old-device',
-  })))
-  await page.reload()
-  await expect(menu(page,'They speak')).toHaveValue('fr')
-  await expect(page.locator('.mode-pair')).toBeVisible()
-  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('hi-there:preferences')!)))
-    .toEqual({mode:'pair', pair:['zh','fr'], volume:0.85, awake:false})
-  await tap(page,'设置')
+  await expect(button(page, '我有两台设备')).toBeVisible()
+  await expect(button(page, 'Start')).toHaveCount(0)
+  await tap(page, '设置')
+  const modes = page.getByRole('group', { name: '收听方式' })
+  await expect(modes.getByRole('button')).toHaveCount(2)
+  await expect(button(page, '口袋同传')).toHaveAttribute('aria-pressed', 'true')
+  await expect(button(page, '仅看字幕')).toHaveAttribute('aria-pressed', 'false')
+  expect(await stats(page)).toMatchObject({ frames: 0, opened: 0 })
   await expect(page.getByRole('slider')).toHaveCount(1)
   await tap(page,'静音')
   await expect(page.getByRole('slider')).toHaveValue('0')
@@ -258,13 +251,15 @@ test('large text keeps the language menus and invitation readable on a small scr
   await page.setViewportSize({width:375,height:667})
   await page.goto('/')
   await page.addStyleTag({content: ':root { font-size: 200% }'})
+  await tap(page, '我有两台设备')
+  await tap(page, '收音机')
+  await expect(page.locator('.invite img')).toBeInViewport({ratio:1})
+  await tap(page, '取消配对')
+  await tap(page, '只有一台，改用字幕')
   await menu(page,'I speak').selectOption('es')
   await menu(page,'They speak').selectOption('pt')
   await expect(button(page,'Start')).toBeInViewport({ratio:1})
-  await tap(page,'Start')
-  await expect(page.locator('.invite img')).toBeInViewport({ratio:1})
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
-  await tap(page, '关闭')
   expect((await stats(page)).active).toBe(0)
 })
 
@@ -321,64 +316,10 @@ test('text-only keeps translating through device notifications without playing a
   expect((await stats(page)).active).toBe(0)
 })
 
-test('a guest receives only their language and never opens the microphone', async ({ page, browser, baseURL }) => {
-  test.setTimeout(35_000)
-  await synthetic(page,'device-notice')
-  await page.goto('/')
-  await tap(page,'Start')
-  await expect(page.getByText('扫码加入收听')).toBeVisible()
-  await capture(page,'invite')
-  expect((await stats(page)).frames).toBe(0)
-  await page.evaluate(() => {
-    Object.defineProperty(navigator,'share',{value: async ({url}: {url:string}) => { document.body.dataset.invite = url }})
-  })
-  await page.locator('.invite button').click()
-  const url = await page.locator('body').getAttribute('data-invite')
-  expect(url).toContain(baseURL + '/#listen=')
-  const guest = await browser.newPage({ viewport:{ width: 375,height:667 }, isMobile:true, hasTouch:true })
-  try {
-    await synthetic(guest,'deny')
-    await guest.goto(url!)
-    expect((await (await guest.request.get(baseURL + '/api/status')).json()).authorized).toBe(false)
-    // No tap on either device after the guest opens the invitation URL.
-    await expect(button(guest, 'Join')).toHaveCount(0)
-    await guest.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')))
-    await expect(page.getByText('第一班火车七点半发车。你可以在车站买票。')).toBeVisible()
-    await expect(guest.getByText('What time is the first train to the airport?')).toBeVisible()
-    const before = await stats(page)
-    await page.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')))
-    await expect.poll(async () => (await stats(page)).played).toBeGreaterThan(before.played + 5)
-    expect(await stats(page)).toMatchObject({ opened:1,active:1,frames:1,relayed:0,echoCancellation:true })
-    await expect.poll(async () => (await stats(guest)).relayed).toBeGreaterThan(0)
-    expect((await stats(guest)).opened).toBe(0)
-    await capture(page,'live')
-    await expect(page.getByText('What time', { exact: false })).toHaveCount(0)
-    await expect(guest.getByText('第一班', { exact:false })).toHaveCount(0)
-    await expect(guest.getByText('请问，机场首班车几点出发？')).toHaveCount(0)
-    await tap(guest, 'Pause')
-    await expect(button(page,'继续同传')).toBeVisible()
-    await tap(page,'继续同传')
-    await expect(button(guest,'Pause')).toBeVisible()
-    const finished = page.waitForResponse(r => r.url().endsWith('/api/room') && r.request().postDataJSON().action === 'finish')
-    await tap(page, '结束')
-    expect((await finished).status()).toBe(204)
-    await expect(guest.getByText('Waiting for the host to start…')).toBeVisible()
-    expect((await stats(page)).active).toBe(0)
-    await guest.goto('about:blank')
-    await expect(page.locator('.invite img')).toBeVisible({ timeout: 18_000 })
-    await guest.goto(url!)
-    await expect(guest.getByText('Waiting for the host to start…')).toBeVisible()
-    await tap(page, 'Start')
-    await expect(button(guest, 'Pause')).toBeVisible()
-    await tap(guest,'Leave')
-    await expect(page.getByText('另一台设备已离开')).toBeVisible()
-    expect((await stats(page)).active).toBe(0)
-  } finally { await guest.close() }
-})
-
 test('permission denial and cancelled permission prompt leave no recording', async ({ page }) => {
   await synthetic(page,'deny')
   await page.goto('/')
+  await tap(page, '只有一台，改用字幕')
   await tap(page,'Start')
   await expect(page.getByRole('heading',{name:'需要麦克风权限'})).toBeVisible()
   await tap(page,'知道了')
@@ -388,6 +329,7 @@ test('permission denial and cancelled permission prompt leave no recording', asy
 test('cancel while waiting for the OS microphone response stops a late track', async ({ page }) => {
   await synthetic(page,'slow')
   await page.goto('/')
+  await tap(page, '只有一台，改用字幕')
   await tap(page,'Start')
   await tap(page, '取消')
   await page.waitForTimeout(1300)
@@ -395,16 +337,12 @@ test('cancel while waiting for the OS microphone response stops a late track', a
   expect(await stats(page)).toMatchObject({ active:0, frames:0, opened:1 })
 })
 
-test('localized listener entry does not request any microphone or permission', async ({ page }) => {
-  await synthetic(page,'deny')
-  const cases = [['ja','通訳が終了しました'],['fr','Session terminée'],['ar','انتهت الجلسة'],['pt','Sessão encerrada']] as const
-  for (const [language, ended] of cases) {
-    await page.goto('/#listen=example&lang=' + language)
-    await expect(page.getByText(ended)).toBeVisible()
-    expect(new URL(page.url()).hash).toBe('')
-    expect((await stats(page)).opened).toBe(0)
-    await page.goto('about:blank')
-  }
+test('an expired pocket link never opens the microphone or starts a call', async ({ page }) => {
+  await synthetic(page, 'deny')
+  await page.goto('/#pocket=00000000-0000-0000-0000-000000000000')
+  await expect(page.getByText('配对码已失效')).toBeVisible()
+  expect(new URL(page.url()).hash).toBe('')
+  expect(await stats(page)).toMatchObject({ opened: 0, frames: 0 })
 })
 
 test('switching away pauses, a lost network releases the microphone, and the conversation can resume', async ({ page }) => {
@@ -430,7 +368,6 @@ test('switching away pauses, a lost network releases the microphone, and the con
 
 async function pocketInvite(page: Page, role = '收音机') {
   await page.goto('/')
-  await chooseMode(page, '口袋同传')
   await expect(menu(page, 'I speak')).toHaveCount(0)
   await expect(button(page, '我有两台设备')).toBeInViewport()
   await capture(page, 'pocket-intro' + page.viewportSize()?.width)
@@ -444,7 +381,7 @@ async function pocketInvite(page: Page, role = '收音机') {
   await capture(page, 'pocket-scan' + page.viewportSize()?.width)
   await tap(page, '分享配对链接')
   const url = await page.locator('body').getAttribute('data-invite')
-  expect(url).toContain('&lang=zh&mode=pocket')
+  expect(url).toMatch(/\/#pocket=[0-9a-f-]{36}$/)
   expect(await stats(page)).toMatchObject({ opened: 0, frames: 0 })
   return url!
 }
@@ -518,7 +455,7 @@ test('pocket links can be redeemed inside the installed app and reloading retain
     await guest.goto(baseURL!)
     await guest.getByText('用配对链接加入').click()
     const field = guest.getByLabel('配对链接', { exact: true })
-    await field.fill('https://example.com/#listen=invalid')
+    await field.fill('https://example.com/#pocket=invalid')
     await tap(guest, '加入')
     await expect(guest.getByRole('alert')).toBeVisible()
     await field.fill(url)
@@ -551,7 +488,6 @@ test('pocket links can be redeemed inside the installed app and reloading retain
 test('pocket setup can be cancelled or switched without opening audio', async ({ page }) => {
   await synthetic(page)
   await page.goto('/')
-  await chooseMode(page, '口袋同传')
   await page.reload()
   for (const [width, height] of [[320,568],[430,932],[568,320],[844,390]] as const) {
     await page.setViewportSize({ width, height })
@@ -566,7 +502,7 @@ test('pocket setup can be cancelled or switched without opening audio', async ({
   await tap(page, '我有两台设备')
   await tap(page, '口袋机')
   await expect(page.locator('.invite img')).toBeVisible()
-  await chooseMode(page, '双机收听')
+  await chooseMode(page, '仅看字幕')
   await expect(menu(page, 'They speak')).toHaveValue('en')
   expect(await stats(page)).toMatchObject({ opened: 0, frames: 0 })
 })
@@ -625,7 +561,10 @@ test('the initiating phone can play in a pocket while the scanning phone capture
     expect((await stats(page)).peak).toBeLessThan(0.06)
     expect(await stats(page)).toMatchObject({ opened: 0, frames: 0 })
     expect(await stats(mic)).toMatchObject({ opened: 1, frames: 1 })
-    await tap(mic, '暂停')
+    await tap(page, '暂停')
+    await expect(page.getByText('请在收音机上继续同传')).toBeVisible()
+    await expect(button(mic, '继续同传')).toBeVisible()
+    expect((await stats(mic)).active).toBe(0)
     await tap(mic, '继续同传')
     await expect(button(page, '暂停')).toBeVisible()
     await tap(mic, '结束')
@@ -679,5 +618,8 @@ test('pocket standby stays paired before Start with a hidden listener and no bro
     await expect(button(page, 'Start')).toBeVisible()
     await expect(pocket.getByText('搞定！可以熄屏了')).toBeVisible()
     expect((await stats(page)).active).toBe(0)
+    await chooseMode(page, '仅看字幕')
+    await expect(menu(page, 'They speak')).toBeVisible()
+    await expect(page.getByText(/2 分钟内/)).toHaveCount(0)
   } finally { await pocket.close() }
 })

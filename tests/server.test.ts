@@ -27,7 +27,7 @@ for (const split of [false,true]) {
     assert.ok(addr && typeof addr !== 'string')
     const secret = randomUUID(), auth = permits(secret), room = randomUUID()
     const cache = memoryCache()
-    await saveRoom(cache, room, { mode:'pair', pair:['zh','en'], reverse:false, joined:true })
+    await saveRoom(cache, room, { mode:'pocket', pair:['zh','en'], reverse:false, joined:true })
     const shared = createRelay()
     server.on('connection', socket => (split ? createRelay() : shared)(socket,secret,cache))
     function connect(role: 'host'|'guest') {
