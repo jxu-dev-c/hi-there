@@ -120,6 +120,64 @@ const chooseMode = async (page: Page, name: string) => {
 }
 const menu = (page: Page, name: string) => page.getByRole('combobox', { name, exact: true })
 
+test.beforeEach(async ({ page }) => {
+  const start = await page.request.get('/api/login', { maxRedirects: 0 })
+  const params = new URL(start.headers().location!).searchParams
+  const callback = await page.request.get('/api/callback', {
+    params: { state: params.get('state')!, code: params.get('nonce')! }, maxRedirects: 0,
+  })
+  expect(callback.headers().location).toBe('/')
+})
+
+test('logout persists and old activation links never start a microphone or paid call', async ({ page }) => {
+  await synthetic(page)
+  await page.goto('/')
+  await tap(page, '设置')
+  await tap(page, '退出登录')
+  const login = page.getByRole('link', { name: '使用 Google 登录' })
+  await expect(login).toBeVisible()
+  await page.goto('/#activate=retired')
+  await page.reload()
+  await expect(login).toHaveAttribute('href', '/api/login')
+  await expect(button(page, 'Start')).toHaveCount(0)
+  expect(new URL(page.url()).hash).toBe('')
+  expect(await stats(page)).toMatchObject({ opened: 0, frames: 0 })
+  await capture(page, 'login')
+  await page.goto('/#login=denied')
+  await page.reload()
+  await expect(page.getByRole('alert')).toContainText('没有主机权限')
+  // Intercept the first hop because browser redirects bypass Playwright routes.
+  await page.route('/api/login', async route => {
+    const start = await route.fetch({ maxRedirects: 0 })
+    const params = new URL(start.headers().location!).searchParams
+    const callback = new URL(params.get('redirect_uri')!)
+    callback.searchParams.set('state', params.get('state')!)
+    callback.searchParams.set('code', params.get('nonce')!)
+    return route.fulfill({
+      contentType: 'text/html', headers: { 'set-cookie': start.headers()['set-cookie']! },
+      body: `<a href="${callback.href}">Test account</a>`,
+    })
+  })
+  await login.click()
+  await page.getByRole('link', { name: 'Test account' }).click()
+  await expect(button(page, 'Start')).toBeVisible()
+  await page.reload()
+  await expect(button(page, 'Start')).toBeVisible()
+  expect(await page.evaluate(() => document.cookie)).not.toContain('hi-session')
+})
+
+test('losing the host session closes the mic and returns to Google login', async ({ page, baseURL }) => {
+  await synthetic(page)
+  await page.goto('/')
+  await expect(button(page, 'Start')).toBeVisible()
+  const logout = await page.request.post('/api/logout', { headers: { origin: baseURL! } })
+  expect(logout.status()).toBe(204)
+  await tap(page, 'Start')
+  await expect(page.getByRole('alert')).toContainText('登录已过期')
+  await expect(page.getByRole('link', { name: '使用 Google 登录' })).toBeVisible()
+  expect(await stats(page)).toMatchObject({ active: 0, frames: 0 })
+})
+
 test('home has only two native language menus, Start, and settings at every screen size', async ({ page }) => {
   await page.goto('/')
   await expect(page.getByRole('button')).toHaveCount(2)
@@ -273,6 +331,7 @@ test('a guest receives only their language and never opens the microphone', asyn
   try {
     await synthetic(guest,'deny')
     await guest.goto(url!)
+    expect((await (await guest.request.get(baseURL + '/api/status')).json()).authorized).toBe(false)
     // No tap on either device after the guest opens the invitation URL.
     await expect(button(guest, 'Join')).toHaveCount(0)
     await guest.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')))

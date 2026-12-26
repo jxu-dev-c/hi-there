@@ -2,7 +2,7 @@
 
 [打开应用](https://hi-there-ashy.vercel.app) · [CI](https://github.com/jxu-dev-c/hi-there/actions/workflows/ci.yml)
 
-主手机第一次用自己的二维码打开。以后从 Safari 或主屏幕直接使用。无需电脑在线、安装证书或手输密钥。
+主手机用指定的 Google 账号登录，有效期 90 天。对方只需扫收听码。可从 Safari 或主屏幕使用，浏览器和主屏幕应用可能需要分别登录。
 
 ## 面对面怎么用
 
@@ -18,13 +18,21 @@
 
 - 两路 [GPT-Live 1.2](https://developers.openai.com/api/docs/models/gpt-live-1.2) 每分钟合计约 0.10 美元，字幕模式也使用两路。等待扫码不启动翻译。暂停、结束和连续两分钟没有译文会关闭会话。
 - 主机麦克风通过 [WebRTC](https://developers.openai.com/api/docs/guides/voice-webrtc?api=live) 直连 OpenAI。Vercel 保存服务端 API 密钥并建立会话。双机模式只通过 WSS 转发给对方的译文和译音。跨函数实例时用短暂的区域缓存衔接最近的片段，过期时间 4 秒。应用不归档录音，OpenAI 会话配置为 `store: false`。
-- 主机二维码能启动计费，不要发给路人。给对方看应用内的临时收听码。添加到主屏幕时使用 Safari 的「共享 → 添加到主屏幕」。
+- 只有主手机能发起计费会话。收听码只授予本次对话的收听和暂停权限，不共享 Google 身份或登录 Cookie。请只让对话另一方扫码。收听连接约每 5 分钟自动重连，房间授权最长 12 小时，均不影响主机登录。
+
+## 登录与部署
+
+- 使用 [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect) 授权码流程和 PKCE，只请求 `openid email`。服务端验证 Google 签名和已验证邮箱，不保存 Google 令牌，不依赖付费认证服务或数据库。
+- 在 [Google Auth Platform](https://console.cloud.google.com/auth/clients) 创建 Web 应用客户端。个人项目可用 External / Testing，把唯一允许的邮箱加入测试用户。正式回调地址为 `https://hi-there-ashy.vercel.app/api/callback`。更换域名时同步更新 Google 回调地址和 `vercel.json` 的 WSS 地址。
+- 在 Vercel Production 中设置敏感变量 `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`GOOGLE_OWNER_EMAIL`（一个完整邮箱）、`HI_THERE_SECRET`（至少 32 个字符，可用 `openssl rand -hex 32` 生成）和 `OPENAI_API_KEY`，然后重新部署。未配置登录的环境无法发起同传。请勿把这些变量加上 `VITE_` 前缀。
+- 登录状态由签名的 HttpOnly Cookie 保存，90 天后重新登录。首页「设置 → 退出登录」清除本机登录和当前页面的对话记录。遗失设备时更换 `HI_THERE_SECRET` 并重新部署可让所有现有会话失效。旧的主机授权链接和 Cookie 不再有效。
+- `npm run access` 只生成站点入口二维码，不含授权信息。双击「启动同传.command」也能打开应用。
 
 ## 开发
 
-Node.js 22.13 或更新版。首次运行 `npm ci`。本地开发用 `npm run dev`，在 `.env.local` 设置本地测试用 `OPENAI_API_KEY`。正式版不依赖本地密钥。
+Node.js 22.13 或更新版。首次运行 `npm ci`。本地开发用 `npm run dev`，参照 `.env.example` 在 `.env.local` 设置单独的开发凭据。Google 客户端需登记 `http://localhost:4317/api/callback`，用 `http://localhost:4317` 打开。未设置本地签名密钥时重启后需要重新登录。
 
 - `npm run build && npm test` 做类型检查、构建、API 和音频测试。
-- `npx playwright install --only-shell chromium webkit` 安装测试浏览器，接着运行 `npm run test:playback` 和 `npm run test:ui`。CI 使用合成语音与模拟模型，不消耗 OpenAI 额度。
-- 可选的 `npm run test:live -- --cloud` 使用真实付费会话，需 macOS 的 say、ffmpeg、WebKit 和本地的主机授权文件。使用两个独立的浏览器上下文检查双方收听和字幕。加 `--fr` 验证中法对话，或加 `--fare` 验证中英票价问答。
-- GitHub Actions 在 main 推送和 PR 时运行。Vercel 从 main 自动部署。生产环境使用敏感变量 `OPENAI_API_KEY` 和 `HI_THERE_SECRET`，无需将它们写入 GitHub。拥有者在本机的 `.local/cloud-issuer` 保留与后者相同的随机值，运行 `npm run access` 生成自己的入口。双击「启动同传.command」可打开它。
+- `npx playwright install --only-shell chromium webkit` 安装测试浏览器，接着运行 `npm run test:playback` 和 `npm run test:ui`。CI 使用本地模拟的 Google 签名和模型、合成语音，不需要真实凭据或 OpenAI 额度。
+- 可选的 `npm run test:live -- --cloud` 使用真实付费会话，需 macOS 的 say、ffmpeg 和 WebKit。在弹出的主机窗口中完成 Google 登录后测试自动开始。使用两个独立的浏览器上下文检查双方收听和字幕。加 `--fr` 验证中法对话，或加 `--fare` 验证中英票价问答。
+- GitHub Actions 在 main 推送和 PR 时运行。Vercel 从 main 自动部署。

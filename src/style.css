@@ -388,3 +388,13 @@ html:has(dialog[open]) { overflow: hidden }
 }
 .live .unlock { margin: 10px auto 0; max-width: 490px }
 .guest-screen .text-button { width: auto; font-size: 16px }
+
+.sign-in { display: grid; gap: 16px; text-align: center }
+.sign-in h2 { font-size: 26px; letter-spacing: -.03em }
+.sign-in p { color: var(--muted); max-width: 22em; margin: auto; line-height: 1.65; text-wrap: pretty }
+.sign-in [role=alert] { color: var(--red) }
+.google {
+  display: flex; align-items: center; justify-content: center; margin-top: 8px;
+  color: #1f1f1f; background: white; border: 1px solid #747775; border-radius: 28px;
+  text-decoration: none; font-size: 16px; font-weight: 500;
+}

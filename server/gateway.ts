@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises'
 import { extname, resolve } from 'node:path'
 import { WebSocketServer } from 'ws'
 import { cloud } from './cloud.js'
-import { cookie, permits } from './credentials.js'
+import { googleConfig, type Google } from './google.js'
 import { createRelay } from './relay.js'
 import type { ViteDevServer } from 'vite'
 
@@ -26,10 +26,12 @@ export function memoryCache() {
   }
 }
 
-export async function gateway({ port, vite, upstream, key = process.env.OPENAI_API_KEY || '' }: {
-  port: number, vite?: ViteDevServer, upstream?: typeof fetch, key?: string
+export async function gateway({
+  port, vite, upstream, google = googleConfig(),
+  secret = process.env.HI_THERE_SECRET || randomUUID(), key = process.env.OPENAI_API_KEY || '',
+}: {
+  port: number, vite?: ViteDevServer, upstream?: typeof fetch, key?: string, google?: Google, secret?: string
 }) {
-  const secret = randomUUID()
   const cache = memoryCache()
   const relay = createRelay()
   const ws = new WebSocketServer({ noServer: true, maxPayload:8192 })
@@ -42,11 +44,13 @@ export async function gateway({ port, vite, upstream, key = process.env.OPENAI_A
       if (path.startsWith('/api/')) {
         const chunks: Buffer[] = []
         for await (const b of req) chunks.push(b)
-        const response = await cloud(new Request('http://' + req.headers.host + path, {
+        const response = await cloud(new Request('http://' + req.headers.host + req.url, {
           method: req.method, body: chunks.length ? Buffer.concat(chunks) : undefined,
-          headers: { origin:req.headers.origin || '', cookie:cookie + '=' + permits(secret).owner },
-        }), { cache, secret, key, upstream })
-        return res.writeHead(response.status, Object.fromEntries(response.headers)).end(await response.text())
+          headers: { origin:req.headers.origin || '', cookie:req.headers.cookie || '' },
+        }), { cache, secret, key, upstream, google })
+        for (const [k,v] of response.headers) if (k !== 'set-cookie') res.setHeader(k,v)
+        res.setHeader('set-cookie', response.headers.getSetCookie())
+        return res.writeHead(response.status).end(await response.text())
       }
       if (vite) return vite.middlewares(req,res)
       const asset = path === '/' ? '/index.html' : path

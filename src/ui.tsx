@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import {
   AlertCircle, Check, ChevronDown, ChevronRight, Copy, Ear, History,
-  Mic, MonitorSmartphone, ScanLine, Settings as Gear,
+  LogOut, Mic, MonitorSmartphone, ScanLine, Settings as Gear,
   Trash2, Volume2, VolumeX, X, MessageSquareText, Sun, CheckCheck, Share,
 } from 'lucide-react'
 import { codes, languages, modes, sidelist } from '../shared/protocol'
@@ -54,6 +54,34 @@ export function Sheet({ title, children, close, compact = false }: {
 
 export function Brand() {
   return <div className="brand"><Mark/><span>Hi There</span></div>
+}
+
+export function Login({ state, session }: Props) {
+  const { status, checking, loginError } = state
+  return <main className="home">
+    <header className="topbar"><h1><Brand/></h1></header>
+    <div className="home-body">
+      <Hero mode="pair" pair={state.prefs.pair}/>
+      <section className="setup sign-in">
+        <h2>双人实时同传</h2>
+        <p>主手机登录后发起同传。另一台手机直接扫描主手机上的收听码即可加入。</p>
+        {checking ? <p role="status">正在检查登录状态…</p> : !status ?
+          <button className="secondary" onClick={() => void session.status()}>连接失败，点此重试</button>
+          : !status.login ? <p role="alert">尚未配置 Google 登录，请检查服务端设置。</p>
+          : <>
+            {loginError && <p role="alert">{loginError}</p>}
+            <a className="secondary google" href="/api/login">
+              <svg width="20" height="20" viewBox="0 0 18 18" aria-hidden="true">
+                <path fill="#4285F4" d="M17.64 9.2c0-.637-.057-1.252-.164-1.84H9v3.482h4.844a4.14 4.14 0 0 1-1.796 2.716v2.258h2.909c1.702-1.567 2.683-3.875 2.683-6.615Z"/>
+                <path fill="#34A853" d="M9 18c2.43 0 4.468-.806 5.957-2.184l-2.91-2.258c-.805.54-1.835.859-3.047.859-2.344 0-4.328-1.584-5.036-3.711H.957v2.332A9 9 0 0 0 9 18Z"/>
+                <path fill="#FBBC05" d="M3.964 10.706A5.41 5.41 0 0 1 3.682 9c0-.592.102-1.169.282-1.706V4.962H.957A9 9 0 0 0 0 9c0 1.452.348 2.827.957 4.038Z"/>
+                <path fill="#EA4335" d="M9 3.583c1.321 0 2.508.454 3.44 1.346l2.582-2.582C13.464.895 11.426 0 9 0A9 9 0 0 0 .957 4.962l3.007 2.332C4.672 5.167 6.656 3.583 9 3.583Z"/>
+              </svg>使用 Google 登录
+            </a>
+          </>}
+      </section>
+    </div>
+  </main>
 }
 
 export function Home({ state, session, show }: Props) {
@@ -147,6 +175,8 @@ export function Settings({ session, state, show }: Props) {
       <small className="push">{state.status?.configured ? '已配置' : state.status ? '待配置' : '离线'}</small></div></div>
     <p className="fine">语音直接发送至 OpenAI。两路翻译同时计费，每分钟合计约 0.10 美元。暂停或结束会关闭两路连接。</p>
     <p className="fine">本应用不保存录音，译文仅保留在本页。开始前请征得对方同意。重要信息请当面核实。</p>
+    {state.stage === 'idle' && state.status?.authorized &&
+      <button className="text-button" onClick={() => { show(null); void session.logout() }}><LogOut size={18}/>退出登录</button>}
     <div className="version">Hi There　1.0</div>
   </>
 }

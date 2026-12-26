@@ -1,21 +1,22 @@
-import { createHmac } from 'node:crypto'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { Grant } from '../shared/relay.js'
 
-export const cookie = '__Host-hi-owner'
-
-// The private QR is a reusable owner shortcut. Guests only get a temporary room
-// invitation; neither link carries the OpenAI key.
+// A relay grant can survive socket rotation, but never opens another room or a paid call.
 export function permits(secret: string) {
-  const sign = (value: string) => createHmac('sha256', secret).update(value).digest('base64url')
+  const sign = (role: Grant['role'], room: string, expires: number) =>
+    createHmac('sha256', secret).update('relay:' + role + ':' + room + ':' + expires).digest('base64url')
   return {
-    access: sign('open'),
-    owner: sign('browser'),
     grant(room: string, role: Grant['role']): Grant {
-      return { room, role, proof: sign(role + ':' + room) }
+      const expires = Date.now() + 12 * 3600_000
+      return { room, role, expires, proof: sign(role, room, expires) }
     },
     verify(g: Grant) {
-      return !!g && (g.role === 'host' || g.role === 'guest') && typeof g.room === 'string' &&
-        g.room.length === 36 && g.proof === sign(g.role + ':' + g.room)
+      if (!g || (g.role !== 'host' && g.role !== 'guest') || typeof g.room !== 'string' ||
+          g.room.length !== 36 || !Number.isSafeInteger(g.expires) || g.expires <= Date.now() ||
+          typeof g.proof !== 'string') return false
+      const proof = Buffer.from(g.proof)
+      const expected = Buffer.from(sign(g.role, g.room, g.expires))
+      return proof.length === expected.length && timingSafeEqual(proof, expected)
     },
   }
 }

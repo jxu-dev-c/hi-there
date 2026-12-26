@@ -2,17 +2,17 @@ import { randomUUID } from 'node:crypto'
 import { sidelist, validConfig } from '../shared/protocol.js'
 import type { Pair, Side } from '../shared/protocol.js'
 import { settings, problem } from './interpreter.js'
-import { cookie, permits } from './credentials.js'
+import { permits } from './credentials.js'
+import { login, type Google } from './google.js'
 
 export interface Ephemeral {
   get: (key: string) => Promise<unknown>
   set: (key: string, value: unknown, options: { ttl: number, name: string }) => Promise<void>
   delete: (key: string) => Promise<void>
 }
-type Options = { secret: string, key: string, cache: Ephemeral, upstream?: typeof fetch }
-function result(status: number, data?: object, token?: string) {
+type Options = { secret: string, key: string, cache: Ephemeral, upstream?: typeof fetch, google?: Google }
+function result(status: number, data?: object) {
   const headers = new Headers({ 'cache-control': 'private, no-store' })
-  if (token) headers.set('set-cookie', cookie + '=' + token + '; Path=/; Max-Age=31536000; Secure; HttpOnly; SameSite=Strict')
   return data ? Response.json(data, { status, headers }) : new Response(null, { status, headers })
 }
 const failure = (status: number, code: string) => result(status, { code })
@@ -41,29 +41,34 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
   const { cache, secret, key } = opts
   const url = new URL(request.url)
   const op = url.searchParams.get('op') ?? url.pathname.split('/').pop()
-  const configured = !!key && secret.length >= 32
-  const auth = permits(secret)
-  const token = request.headers.get('cookie')?.split(/;\s*/).find(c => c.startsWith(cookie + '='))?.slice(cookie.length + 1)
-  const owner = configured && token === auth.owner
+  const account = opts.google && secret.length >= 32 ? login(request, secret, opts.google) : undefined
+  if (request.method === 'GET' && (op === 'login' || op === 'callback')) {
+    if (!account) return failure(503, 'auth')
+    return op === 'login' ? account.start() : account.callback()
+  }
+  const owner = await account?.authorized() ?? false
   if (op === 'status' && request.method === 'GET') {
-    return result(200, { transport: 'webrtc', configured, authorized: owner, local: false, pairing: true })
+    return result(200, { transport: 'webrtc', configured: !!key, login: !!account, authorized: owner, local: false, pairing: true })
   }
   if (request.method !== 'POST') return failure(405, 'invalid')
-  if (!configured) return failure(503, 'key')
   if (request.headers.get('origin') !== url.origin) return failure(403, 'auth')
-  const max = op === 'pair' ? 180 : 140_000
+  if (!account) return failure(503, 'auth')
+  if (op === 'logout') return account.logout()
+  if (op !== 'room' && op !== 'rtc') return failure(404, 'invalid')
+  if (op === 'rtc' && !owner) return failure(401, 'auth')
+  if (!key) return failure(503, 'key')
+  const auth = permits(secret)
+  const max = 140_000
   if (Number(request.headers.get('content-length')) > max) return failure(413, 'invalid')
   const text = await request.text()
   if (!text || text.length > max) return failure(400, 'invalid')
-  if (op === 'pair') {
-    return text === auth.access ? result(204, undefined, auth.owner) : failure(401, 'auth')
-  }
   let body
   try { body = JSON.parse(text) } catch { return failure(400, 'invalid') }
   if (!body || typeof body !== 'object') return failure(400, 'invalid')
 
   if (op === 'room') {
-    if (body.action === 'create' && owner && validConfig(body.config) && body.config.mode === 'pair') {
+    if (body.action === 'create' && !owner) return failure(401, 'auth')
+    if (body.action === 'create' && validConfig(body.config) && body.config.mode === 'pair') {
       const ticket = randomUUID()
       const room = randomUUID()
       const pair = body.config.pair
@@ -80,8 +85,6 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
     return result(200, { pair: invite.pair, grant: auth.grant(invite.room, 'guest') })
   }
 
-  if (op !== 'rtc') return failure(404,'invalid')
-  if (!owner) return failure(401,'auth')
   if (!validId(body.id)) return failure(400, 'invalid')
   // Short lease prevents accidental duplicate paid calls. Its TTL recovers if an
   // iPhone is killed before it can release the session. It is not an auth token.

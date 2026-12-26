@@ -7,12 +7,14 @@ import type { Mode, Pair, Problem, Update } from '../shared/protocol'
 
 export type Stage = 'idle' | 'opening' | 'invite' | 'paired' | 'connecting'
   | 'live' | 'paused' | 'guest' | 'left'
-type Status = { authorized: boolean, configured: boolean }
+type Status = { login: boolean, authorized: boolean, configured: boolean }
 type Invite = { url: string, qr: string }
 interface State {
   stage: Stage
   prefs: Preferences
   status?: Status
+  checking: boolean
+  loginError?: string
   issue?: Problem
   guest: boolean
   needsTap: boolean
@@ -25,7 +27,6 @@ interface State {
 }
 
 export class Session {
-  private activation = new URLSearchParams(location.hash.slice(1)).get('activate')
   private cloud?: CloudLink
   private ticket = new URLSearchParams(location.hash.slice(1)).get('listen')
   private state: State
@@ -45,15 +46,19 @@ export class Session {
 
   constructor() {
     const prefs = { ...readPreferences() }
-    if (this.activation) history.replaceState(null, '', location.pathname)
+    const params = new URLSearchParams(location.hash.slice(1))
+    const login = params.get('login')
+    if (login || params.has('activate') || this.ticket) history.replaceState(null, '', location.pathname)
     if (this.ticket) {
-      const code = new URLSearchParams(location.hash.slice(1)).get('lang')
+      const code = params.get('lang')
       prefs.pair = ['zh', isLanguage(code) ? code : 'en']
       prefs.volume = 0.85
-      history.replaceState(null, '', location.pathname)
       prefs.mode = 'pair'
     }
     this.state = {
+      checking: true,
+      loginError: login === 'denied' ? '这个账号没有主机权限，请换用已授权的 Google 账号。'
+        : login ? '登录未完成，请重试。' : undefined,
       prefs, guest: !!this.ticket, needsTap: false, stage: this.ticket ? 'guest' : 'idle',
       input: 0, output: 0, seconds: 0, linePair: prefs.pair, lines: [],
     }
@@ -71,13 +76,6 @@ export class Session {
     if (this.ticket) {
       // Enter the room immediately from the scanned URL. Do not await a Play gesture.
       void this.begin()
-    } else if (this.activation) {
-      const token = this.activation
-      this.activation = null
-      void fetch('/api/pair', { method: 'POST', body: token }).then(async r => {
-        if (r.ok) await this.status()
-        else this.problem('auth')
-      }).catch(() => this.problem('offline'))
     } else void this.status()
     document.addEventListener('visibilitychange', this.onHide)
     window.addEventListener('pagehide', this.onHide)
@@ -100,13 +98,27 @@ export class Session {
     else this.problem('hidden')
   }
   private onOffline = () => { if (this.cloud) this.problem('offline') }
-  private onOnline = () => { void this.status() }
-  private async status() {
+  private onOnline = () => { if (!this.state.guest) void this.status() }
+  private signedOut(loginError?: string) {
+    this.end()
+    this.clear()
+    this.set({ status: { login: true, authorized: false, configured: !!this.state.status?.configured }, loginError })
+  }
+  async logout() {
+    try {
+      const res = await fetch('/api/logout', { method: 'POST' })
+      if (!res.ok) throw Error()
+      this.signedOut()
+    } catch { this.set({ issue: 'offline' }) }
+  }
+  async status() {
     try {
       const res = await fetch('/api/status', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
-      if (!res.ok) return
-      this.set({ status: await res.json() })
-    } catch { this.set({ status: undefined }) }
+      if (!res.ok) throw Error()
+      const status: Status = await res.json()
+      if (!status.authorized && this.state.status?.authorized) this.signedOut('登录已过期，请重新登录。')
+      this.set({ status, checking: false })
+    } catch { this.set({ status: undefined, checking: false }) }
   }
   configure(patch: Partial<Preferences>) {
     const prefs = { ...this.state.prefs, ...patch }
@@ -125,8 +137,9 @@ export class Session {
     if (!['idle', 'guest', 'paused'].includes(stage)) return
     if (!navigator.onLine) return this.problem('offline')
     if (!guest) {
-      if (status && !status.authorized) return this.set({ issue: 'auth' })
-      if (status && !status.configured) { void this.status(); return this.set({ issue: 'key' }) }
+      if (!status) return void this.status()
+      if (!status.authorized) return this.problem('auth')
+      if (!status.configured) { void this.status(); return this.set({ issue: 'key' }) }
     }
     this.continuing = resume
     this.releaseAudio()
@@ -147,7 +160,6 @@ export class Session {
     })
     try {
       await engine.open(mode, prefs.volume, guest)
-      if (!this.state.status) await this.status()
       if (generation !== this.generation) return
       if (resume && this.cloud) this.startLive()
       else this.connect(mode)
@@ -172,7 +184,7 @@ export class Session {
   }
   private connect(mode: Mode) {
     this.disconnect()
-    if (!this.engine || !this.state.status) return this.problem('offline')
+    if (!this.engine) return this.problem('offline')
     if (!this.ticket && !window.RTCPeerConnection) return this.problem('audio')
     this.set({ stage: 'connecting' })
     const link: CloudLink = new CloudLink({ mode, pair: this.state.prefs.pair }, this.ticket, {
@@ -283,6 +295,9 @@ export class Session {
   }
   private problem(issue: Problem) {
     const { stage, guest } = this.state
+    if (issue === 'auth' && !guest) {
+      return this.signedOut('登录已过期，请重新登录。')
+    }
     const inCall = this.continuing || stage === 'live' || stage === 'paused'
     this.releaseAudio()
     this.disconnect()

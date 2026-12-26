@@ -57,7 +57,7 @@ export function createRelay() {
       const sync = async () => {
         const now = Date.now()
         if (done || syncing) return
-        if (now - lastSeen > 17_000) return socket.close(1008)
+        if (now >= grant.expires || now - lastSeen > 17_000) return socket.close(1008)
         if (now - started >= 278_000 && !rotating) {
           rotating = true
           send('rotate')
