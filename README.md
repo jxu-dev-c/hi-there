@@ -37,7 +37,9 @@
 ## 登录与部署
 
 - 使用 [Google OpenID Connect](https://developers.google.com/identity/openid-connect/openid-connect) 授权码流程和 PKCE，只请求 `openid email`。服务端验证 Google 签名和已验证邮箱，不保存 Google 令牌，不依赖付费认证服务或数据库。
-- 在 [Google Auth Platform](https://console.cloud.google.com/auth/clients) 创建 Web 应用客户端。个人项目可用 External / Testing，把唯一允许的邮箱加入测试用户。正式回调地址为 `https://hi-there-ashy.vercel.app/api/callback`。更换域名时同步更新 Google 回调地址和 `vercel.json` 的 WSS 地址。
+- 在 [Google Auth Platform](https://console.cloud.google.com/auth/clients) 创建 Web 应用客户端。个人项目可用 External / Testing，把唯一允许的邮箱加入测试用户。更换域名时同步更新 Google 回调地址和 `vercel.json` 的 WSS 地址。
+- 正式入口和已安装的旧版主屏幕应用分别使用 `https://hi-there-ashy.vercel.app/api/callback` 和 `https://hi-there-pocket-jxu.vercel.app/api/callback`。在同一 Google 客户端保留这两个回调地址。两个域名都直接提供首页和登录接口，避免跨域跳转导致 iPhone 或 iPad 授权后停留在浏览器窗口。登录状态按域名独立保存。
+- 修改 Google 或 Vercel 配置后，运行 `npm run test:login` 检查两个线上入口、登录状态接口、PWA 范围和 Google 授权请求。检查停在账号选择或登录页，无需凭据。最后从 iPhone 主屏幕图标完成登录，确认回到独立窗口，重新打开后仍已登录。
 - 在 Vercel Production 中设置敏感变量 `GOOGLE_CLIENT_ID`、`GOOGLE_CLIENT_SECRET`、`GOOGLE_OWNER_EMAIL`（一个完整邮箱）、`HI_THERE_SECRET`（至少 32 个字符，可用 `openssl rand -hex 32` 生成）和 `OPENAI_API_KEY`，然后重新部署。未配置登录的环境无法发起同传。请勿把这些变量加上 `VITE_` 前缀。
 - 登录状态由签名的 HttpOnly Cookie 保存，90 天后重新登录。首页「设置 → 退出登录」清除本机登录和当前页面的对话记录。遗失设备时更换 `HI_THERE_SECRET` 并重新部署可让所有现有会话失效。旧的主机授权链接和 Cookie 不再有效。
 - `npm run access` 只生成站点入口二维码，不含授权信息。双击「启动同传.command」也能打开应用。

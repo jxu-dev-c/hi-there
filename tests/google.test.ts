@@ -31,6 +31,7 @@ test('Google code flow binds state, nonce and PKCE to this browser, then issues 
   const response = await get(route, cookie, { ...opts.google, exchange: async (endpoint, init) => {
     const body = init?.body as URLSearchParams
     assert.equal(endpoint, 'https://oauth2.googleapis.com/token')
+    assert.equal(body.get('redirect_uri'), url.searchParams.get('redirect_uri'))
     assert.equal(body.get('client_secret'), opts.google.clientSecret)
     assert.equal(createHash('sha256').update(body.get('code_verifier')!).digest('base64url'), url.searchParams.get('code_challenge'))
     return opts.google.exchange!(endpoint, init)
@@ -42,6 +43,9 @@ test('Google code flow binds state, nonce and PKCE to this browser, then issues 
   const header = session!.split(';')[0]!
   const authorized = async (token: string, google = opts.google) => (await (await get('status', token, google)).json()).authorized
   assert.equal(await authorized(header), true)
+  const otherOrigin = 'https://other.example'
+  const other = await cloud(new Request(otherOrigin + '/api/status', { headers: { cookie: header } }), opts)
+  assert.equal((await other.json()).authorized, false)
   assert.equal(await authorized(header + 'x'), false)
   assert.equal(await authorized(header, { ...opts.google, email: 'changed@example.com' }), false)
   assert.equal(await authorized(cookie), false)
