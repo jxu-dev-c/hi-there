@@ -1,6 +1,5 @@
 import { memo } from 'react'
 import type { Mode, Pair, Side } from '../shared/protocol'
-import buds from './earbuds.webp'
 
 export function Mark() {
   return <svg width="36" height="34" viewBox="0 0 36 34" fill="none" className="mark" aria-hidden="true">
@@ -54,10 +53,6 @@ export function Hero({ mode, pair }: { mode: Mode, pair: Pair }) {
     <div className="halo blue-halo"/><div className="halo orange-halo"/>
     <Waves/>
     <div className="objects" key={mode}>
-      {mode === 'stereo' && <>
-        <div className="bud bud-left"><img src={buds} alt="" draggable="false" width="1536" height="1024" /></div>
-        <div className="bud bud-right"><img src={buds} alt="" draggable="false" width="1536" height="1024" /></div>
-      </>}
       {mode === 'pair' && <><Phone side={0}/><Phone side={1}/></>}
       {mode === 'text' && <>{pair.map((code, i) =>
         <div key={i} className={'speech-art tint-' + i}><span>{greetings[code]}</span></div>)}</>}
@@ -65,9 +60,9 @@ export function Hero({ mode, pair }: { mode: Mode, pair: Pair }) {
   </div>
 }
 
-export function SoundBars({ level, live = false }: { level: number, live?: boolean }) {
-  return <span className={'bars' + (live ? ' animated' : '')} aria-hidden="true">
+export function SoundBars({ level }: { level: number }) {
+  return <span className="bars" aria-hidden="true">
     {[0.16, 0.3, 0.6, 0.42, 0.9, 0.72, 0.37, 1, 0.62, 0.86, 0.36, 0.48, 0.22].map((factor, index) =>
-      <span key={index} style={{ height: (12 + factor * 88 * level) + '%', animationDelay: -index * 0.17 + 's' }}/>)}
+      <span key={index} style={{ height: (12 + factor * 88 * level) + '%' }}/>)}
   </span>
 }

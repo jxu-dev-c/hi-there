@@ -21,7 +21,7 @@ export const isLanguage = (value: unknown): value is Language =>
 export const MODEL = 'gpt-live-1.2'
 export const RATE = 24_000
 export const FRAME_SAMPLES = 960 // 40 ms, mono, little-endian PCM16
-export const modes = ['stereo', 'pair', 'text'] as const
+export const modes = ['pair', 'text'] as const
 export type Mode = typeof modes[number]
 export type Side = 0 | 1
 export type Pair = [Language, Language]
@@ -35,7 +35,7 @@ export const validConfig = (value: unknown): value is Config => {
 
 export type Problem = 'key' | 'quota' | 'limit' | 'offline' | 'unavailable' | 'slow' | 'expired'
   | 'busy' | 'missingPeer' | 'invalid' | 'idle' | 'pairing' | 'permission' | 'mic' | 'insecure' | 'audio'
-  | 'hidden' | 'mono' | 'muted' | 'interrupted' | 'auth'
+  | 'hidden' | 'interrupted' | 'auth'
 export type Update =
   | { type: 'invite', url: string, qr: string }
   | { type: 'paired', pair: Pair }

@@ -13,7 +13,7 @@
     "test": "tsx --test tests/*.test.ts",
     "test:ui": "playwright test",
     "ios": "npm run access && open .local/Hi-There-access.html",
-    "test:stereo": "node tests/stereo.mjs",
+    "test:playback": "node tests/playback.mjs",
     "test:live": "tsx scripts/smoke.ts",
     "access": "tsx scripts/access.ts"
   },

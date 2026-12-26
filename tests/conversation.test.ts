@@ -7,7 +7,7 @@ import { settings, problem } from '../server/interpreter'
 test('validated language codes and fixed model protect the provider session', () => {
   for (const code of codes) {
     const pair: [typeof code, typeof code] = [code, code === 'en' ? 'zh' : 'en']
-    assert.equal(validConfig({ mode:'stereo', pair }), true)
+    assert.equal(validConfig({ mode:'pair', pair }), true)
     const s = settings(pair, 0)
     assert.equal(s.model, 'gpt-live-1.2')
     assert.equal(s.store, false)

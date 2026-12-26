@@ -4,7 +4,7 @@ import { existsSync, mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
-import { webkit, chromium } from 'playwright'
+import { webkit, chromium, type Page } from 'playwright'
 import { permits } from '../server/credentials'
 import { gateway } from '../server/gateway'
 import assert from 'node:assert/strict'
@@ -15,142 +15,123 @@ if (!remote && !process.env.OPENAI_API_KEY) throw Error('OPENAI_API_KEY is requi
 if (!remote && !existsSync('dist/index.html')) throw Error('Build the app before running this test.')
 const cache = mkdtempSync(resolve(tmpdir(), 'hi-there-smoke-'))
 function synth(voice: string, rate: number, text: string) {
-  const file = resolve(cache, 'line.aiff')
-  execFileSync('say', ['-v', voice, '-r', String(rate), '-o', file, text])
+  const file = resolve(cache, voice + '.aiff')
+  execFileSync('say', ['-v', voice, '-r', String(rate), '-o', file, text], { timeout: 15_000 })
   return execFileSync('ffmpeg', ['-loglevel', 'error', '-i', file, '-ar', '24000', '-ac', '1', '-f', 's16le', '-'])
 }
 const silence = (ms: number) => Buffer.alloc(ms * 48)
 const app = remote ? { url: 'https://hi-there-ashy.vercel.app', close: async () => {} } : await gateway({ port: 0 })
 const browser = await (process.argv.includes('--chromium') ? chromium : webkit).launch()
-try {
-  const fare = process.argv.includes('--fare')
-  const question = fare ? '请问，明天上午去机场的第一班火车，票价是多少钱？' : '请问，明天上午去机场的第一班火车是几点？'
-  const answer = fare ? 'A single ticket costs fifteen dollars. You can buy one at the station.' :
-    'The first train leaves at seven thirty. You can buy tickets at the station.'
-  const input = Buffer.concat([
-    silence(600), synth('Tingting', 200, question), silence(3700),
-    synth('Samantha', 165, answer), silence(6700),
-  ])
-  const page = await browser.newPage({ isMobile: true, viewport: { width: 393, height: 852 }, hasTouch: true, serviceWorkers: 'block' })
-  page.setDefaultTimeout(9000)
-  page.on('pageerror', e => console.warn('Page error', e.message))
+
+// Measure each browser's own final output without playing it on the computer.
+async function instrument(page: Page, input?: Buffer) {
+  page.setDefaultTimeout(15_000)
   await page.addInitScript('window.__name = (thing) => thing')
   await page.addInitScript(encoded => {
-    let startInput: () => void
-    let mic: MediaStreamTrack | undefined
-    let start = 0
-    const stats = { first: [-1, -1], voiced: [0, 0], peak: [0, 0], intervals: [[], []] as number[][], get closed() { return mic?.readyState === 'ended' } }
+    const stats = { micRequests: 0, closed: false, first: 0, last: 0, voiced: 0, peak: 0 }
     Object.assign(window, { smoke: stats })
     const connect = AudioNode.prototype.connect
-    const observe = new MutationObserver(() => {
-      if (!start && document.querySelector('.handoff .live-actions, .live:not(.paused)')) {
-        start = performance.now()
-        // A device list refresh must not interrupt either speaker.
-        const notifyDevices = () => navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
-        notifyDevices()
-        startInput()
-        setTimeout(notifyDevices, 7000)
+    Object.defineProperty(GainNode.prototype, 'connect', { value: function(this: GainNode, target: AudioNode, ...args: number[]) {
+      if (!(target instanceof AudioDestinationNode) || !this.gain.value) {
+        return Reflect.apply(connect, this, [target, ...args])
       }
-    })
-    observe.observe(document, { subtree: true, childList: true })
-    // Sample actual channel outputs after the production merger, before hardware.
-    Object.defineProperty(ChannelMergerNode.prototype, 'connect', { value: function(destination: AudioDestinationNode) {
-      const context = this.context as AudioContext
-      const split = context.createChannelSplitter(2)
-      Reflect.apply(connect, this, [split])
-      const zero = context.createGain()
-      zero.gain.value = 0
-      for (const side of [0, 1]) {
-        const meter = context.createAnalyser()
-        meter.fftSize = 1024
-        const buf = new Float32Array(1024)
-        split.connect(meter, side)
-        meter.connect(zero)
-        setInterval(() => {
-          if (!start) return
-          meter.getFloatTimeDomainData(buf)
-          const peak = buf.reduce((a, x) => Math.max(Math.abs(x), a), 0)
-          stats.peak[side] = Math.max(peak, stats.peak[side]!)
-          if (peak < 0.012) return
-          const now = Math.round(performance.now() - start)
-          if (stats.first[side] === -1) stats.first[side] = now
-          stats.voiced[side]!++
-          const index = Math.floor(now / 1000)
-          stats.intervals[side]![index] = (stats.intervals[side]![index] ?? 0) + 1
-        }, 20)
-      }
-      zero.connect(destination)
-      return destination
+      const ctx = this.context
+      const silent = ctx.createGain()
+      silent.gain.value = 0
+      const meter = ctx.createAnalyser()
+      meter.fftSize = 1024
+      const buf = new Float32Array(meter.fftSize)
+      Reflect.apply(connect, this, [meter])
+      meter.connect(silent).connect(target)
+      const timer = setInterval(() => {
+        if (ctx.state === 'closed') { clearInterval(timer); return }
+        meter.getFloatTimeDomainData(buf)
+        const peak = buf.reduce((a, x) => Math.max(Math.abs(x), a), 0)
+        stats.peak = Math.max(peak, stats.peak)
+        if (peak < 0.012) return
+        stats.first ||= Date.now()
+        stats.last = Date.now()
+        stats.voiced++
+      }, 20)
+      return target
     } })
-    Object.defineProperty(navigator, 'mediaDevices', { value: new EventTarget() })
-    Object.defineProperty(navigator.mediaDevices, 'enumerateDevices', { value: async () => [] })
-    Object.defineProperty(navigator.mediaDevices, 'getUserMedia', { value: async () => {
+    const media = new EventTarget()
+    Object.defineProperty(navigator, 'mediaDevices', { value: media })
+    Object.defineProperty(media, 'enumerateDevices', { value: async () => [] })
+    Object.defineProperty(media, 'getUserMedia', { value: async () => {
+      stats.micRequests++
+      if (!encoded) throw new Error('The listener must never capture audio')
       const ctx = new AudioContext()
-      const destination = ctx.createMediaStreamDestination()
+      const stream = ctx.createMediaStreamDestination()
       const source = ctx.createBufferSource()
       const samples = new Int16Array(Uint8Array.from(atob(encoded), x => x.charCodeAt(0)).buffer)
       source.buffer = ctx.createBuffer(1, samples.length, 24000)
       source.buffer.getChannelData(0).set(Float32Array.from(samples, x => x / 32768))
-      source.connect(destination)
+      source.connect(stream)
       void ctx.resume()
-      startInput = () => source.start()
-      const track = destination.stream.getAudioTracks()[0]!
-      mic = track
+      Object.assign(window, { speak: () => source.start() })
+      const track = stream.stream.getAudioTracks()[0]!
       const stop = track.stop.bind(track)
-      track.stop = () => { stop(); void ctx.close() }
-      return destination.stream
+      track.stop = () => { stop(); stats.closed = track.readyState === 'ended'; void ctx.close() }
+      return stream.stream
     } })
-    Object.assign(window, { syntheticReady: true })
-  }, input.toString('base64'))
+  }, input?.toString('base64') || '')
+}
+
+try {
+  const fr = process.argv.includes('--fr')
+  const fare = !fr && process.argv.includes('--fare')
+  const question = fare ? '请问，明天上午去机场的第一班火车，票价是多少钱？' : '请问，明天上午去机场的第一班火车是几点？'
+  const answer = fr ? 'Le premier train part à sept heures et demie. Vous pouvez acheter un billet à la gare.'
+    : fare ? 'A single ticket costs fifteen dollars. You can buy one at the station.'
+      : 'The first train leaves at seven thirty. You can buy tickets at the station.'
+  const ask = Buffer.concat([silence(600), synth('Tingting', 200, question), silence(5900)])
+  const input = Buffer.concat([ask, synth(fr ? 'Jacques' : 'Samantha', 165, answer), silence(7000)])
+  const options = { isMobile: true, viewport: { width: 393, height: 852 }, hasTouch: true, serviceWorkers: 'block' as const }
+  const host = await browser.newPage(options)
+  const guest = await browser.newPage(options)
+  await instrument(host, input)
+  await instrument(guest)
   if (remote) {
     const proof = permits(readFileSync('.local/cloud-issuer', 'utf-8')).access
-    const res = await page.request.post(app.url + '/api/pair', {headers: {origin: app.url},data:proof})
+    const res = await host.request.post(app.url + '/api/pair', {headers: {origin: app.url},data:proof})
     assert.equal(res.status(), 204)
   }
-  page.on('response', async r => {
-    if (r.url().includes('/api/') && !r.ok()) console.log('API response',new URL(r.url()).pathname,r.status(),(await r.json().catch(()=>({}))).code)
+  await host.goto(app.url)
+  if (fr) await host.getByRole('combobox', {name:'They speak'}).selectOption('fr')
+  await host.getByRole('button', { name:'Start', exact:true }).click()
+  await host.locator('.invite img').waitFor()
+  await host.evaluate(() => {
+    Object.defineProperty(navigator, 'share', { value: async ({url}: ShareData) => { Object.assign(window, { invitation: url }) } })
   })
-  await page.goto(app.url)
-  if (remote) {
-    assert.equal(await page.evaluate(async () => (await (await fetch('/api/status')).json()).authorized),true)
-    console.log('Verified cloud host access')
-  }
-  assert.equal(await page.evaluate(() => Reflect.get(window, 'syntheticReady') && Object.hasOwn(navigator.mediaDevices, 'getUserMedia')), true)
-  await page.getByRole('button', { name: 'Start', exact: true }).click()
-  await page.getByText('左耳自己戴').waitFor()
-  await page.getByText('右耳给对方').waitFor()
-  await Promise.race([
-    page.getByRole('button', { name: '暂停', exact: true }).waitFor({ timeout: 27000 }),
-    page.locator('dialog .error-view').waitFor({ timeout: 27000 }).then(() => { throw Error('Rejected call') }),
-  ]).catch(async error => {
-    console.log('Call state',await page.locator('dialog h2').allTextContents())
-    throw error
+  await host.locator('.invite button').click()
+  const invitation = await host.evaluate(() => Reflect.get(window, 'invitation'))
+  assert.ok(invitation?.startsWith(app.url + '/#listen='))
+  await guest.goto(invitation)
+  await Promise.all([host,guest].map(p => p.locator('.live .live-actions').waitFor({ timeout:30_000 })))
+  const unlock = guest.locator('.unlock')
+  if (await unlock.isVisible()) await unlock.click()
+  const start = await host.evaluate(() => {
+    navigator.mediaDevices.dispatchEvent(new Event('devicechange'))
+    Reflect.get(window, 'speak')()
+    return Date.now()
   })
-  await page.waitForTimeout(input.byteLength / 48)
-  const captions = await page.locator('.view-text').allTextContents()
-  const issue = await page.locator('dialog h2').allTextContents()
-  if (await page.getByRole('button', { name: '暂停', exact: true }).isVisible()) {
-    await page.getByRole('button', { name: '暂停', exact: true }).click()
-  }
-  const stats = await page.evaluate(() => Reflect.get(window, 'smoke'))
-  assert.deepEqual(issue, [])
-  await page.getByRole('button', { name: '核对原话' }).click()
-  const source = await page.locator('.line.tint-mic p').allTextContents()
-  console.log(JSON.stringify({ source, captions, issue, stats }, null, 2))
-  assert.match(source.join(''), /机场|機場/)
-  assert.match(captions[0] || '', /airport/i)
-  if (fare) {
-    assert.match(captions[0] || '', /how much|fare|cost|price/i)
-    assert.doesNotMatch(captions[0] || '', /what time|when|how early/i)
-    assert.match(captions[1] || '', /十五|15/)
-  } else {
-    assert.match(captions[0] || '', /what time|when|how early/i)
-    assert.doesNotMatch(captions[0] || '', /how much|fare|cost|price/i)
-    assert.match(captions[1] || '', /(?:七|7)\s*[点點时時]\s*(?:半|30分?|三十分?)|7[:：]30/)
-  }
-  assert.ok(stats.closed)
-  assert.ok(stats.voiced.every((n: number) => n > 20))
-  assert.ok(stats.first[1] > 0 && stats.first[0] > stats.first[1])
+  await host.waitForTimeout(input.byteLength / 48)
+  const translated = await Promise.all([host,guest].map(p => p.locator('.view-text').innerText()))
+  await host.getByRole('button',{name:'暂停',exact:true}).click()
+  const [a,b] = await Promise.all([host,guest].map(p => p.evaluate(() => Reflect.get(window, 'smoke'))))
+  await host.getByRole('button',{name:'结束',exact:true}).click()
+  await guest.locator('.guest-center h2').waitFor()
+  console.log(JSON.stringify({ translated, host:a, guest:b }, null, 2))
+  assert.equal(a.micRequests, 1)
+  assert.equal(b.micRequests, 0)
+  assert.ok(a.closed && a.voiced > 20 && b.voiced > 20)
+  assert.ok(b.first >= start && b.last < a.first && a.first >= start + ask.byteLength / 48)
+  assert.match(translated[0]!,fare ? /十五|15/ : /(?:七|7)\s*[点點时時]\s*(?:半|30分?|三十分?)|7[:：]30/)
+  assert.match(translated[1]!,fr ? /aéroport/i : /airport/i)
+  assert.match(translated[1]!,fr ? /heure|quand/i : fare ? /how much|fare|cost|price/i : /what time|when|how early/i)
+  assert.doesNotMatch(translated[0]!,/airport|aéroport/i)
+  assert.doesNotMatch(translated[1]!,/\p{Script=Han}/u)
 } finally {
   await browser.close()
   await app.close()

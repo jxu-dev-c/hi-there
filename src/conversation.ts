@@ -1,24 +1,33 @@
 import { validConfig } from '../shared/protocol'
 import type { Config, Side, Update } from '../shared/protocol'
-import type { Levels } from './audio'
 
 export interface Preferences extends Config {
-  volumes: Levels
-  face: boolean
+  volume: number
   awake: boolean
-  mic: string
 }
 export const defaults: Preferences = {
-  pair: ['zh', 'en'], mode: 'stereo', volumes: [0.85, 0.85], face: false, awake: true, mic: '',
+  pair: ['zh', 'en'], mode: 'pair', volume: 0.85, awake: true,
 }
 export function readPreferences(): Preferences {
   try {
-    const p = JSON.parse(localStorage.getItem('hi-there:preferences') || 'null') as Preferences
-    if (validConfig(p) && typeof p.face === 'boolean' && typeof p.awake === 'boolean'
-      && typeof p.mic === 'string' && Array.isArray(p.volumes) && p.volumes.length === 2
-      && p.volumes.every(n => typeof n === 'number' && n >= 0 && n <= 1)) return p
-  } catch { /* Private browsing can deny persistent storage. */ }
-  return defaults
+    const key = 'hi-there:preferences'
+    const stored = localStorage.getItem(key)
+    if (!stored) return defaults
+    const p = JSON.parse(stored)
+    const config = { pair: p.pair, mode: p.mode === 'text' ? 'text' : 'pair' }
+    if (!validConfig(config)) return defaults
+    const volume = p.volume ?? (p.mode === 'pair' ? p.volumes?.[0] : undefined)
+    const prefs = {
+      ...config,
+      volume: typeof volume === 'number' && volume >= 0 && volume <= 1 ? volume : defaults.volume,
+      awake: typeof p.awake === 'boolean' ? p.awake : defaults.awake,
+    }
+    // Preserve the language pair across upgrades, dropping obsolete settings.
+    if (p.mode !== config.mode || !('volume' in p)) {
+      try { localStorage.setItem(key, JSON.stringify(prefs)) } catch { /* Memory only. */ }
+    }
+    return prefs
+  } catch { return defaults }
 }
 
 export type Line = {

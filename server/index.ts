@@ -10,7 +10,7 @@ const vite = dev ? await (await import('vite')).createServer({
 }) : undefined
 const server = await gateway({ port, vite })
 console.log('Hi There   ' + server.url)
-if (!process.env.OPENAI_API_KEY) console.warn('本地未配置 OpenAI。可使用 Vercel 上的正式版，或先试听声道。')
+if (!process.env.OPENAI_API_KEY) console.warn('本地未配置 OpenAI。可使用 Vercel 上的正式版。')
 for (const signal of ['SIGTERM', 'SIGINT']) process.once(signal, async () => {
   await server.close()
   process.exit(0)

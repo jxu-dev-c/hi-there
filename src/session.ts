@@ -1,12 +1,11 @@
 import { CloudLink } from './cloud'
 import { AudioEngine, AudioIssue, rms } from './audio'
-import type { Levels, Microphone } from './audio'
 import { appendText, readPreferences } from './conversation'
 import type { Line, Preferences } from './conversation'
 import { isLanguage } from '../shared/protocol'
-import type { Mode, Pair, Problem, Side, Update } from '../shared/protocol'
+import type { Mode, Pair, Problem, Update } from '../shared/protocol'
 
-export type Stage = 'idle' | 'opening' | 'check' | 'invite' | 'paired' | 'connecting'
+export type Stage = 'idle' | 'opening' | 'invite' | 'paired' | 'connecting'
   | 'live' | 'paused' | 'guest' | 'left'
 type Status = { authorized: boolean, configured: boolean }
 type Invite = { url: string, qr: string }
@@ -18,16 +17,11 @@ interface State {
   guest: boolean
   needsTap: boolean
   invite?: Invite
-  speaking?: Side
-  handoff: boolean
-  stereo: boolean
-  microphones: Microphone[]
-  selected: string
   lines: Line[]
   linePair: Pair
   seconds: number
   input: number
-  output: Levels
+  output: number
 }
 
 export class Session {
@@ -38,7 +32,6 @@ export class Session {
   private listeners = new Set<() => void>()
   private engine?: AudioEngine
   private wake?: WakeLockSentinel
-  private timers: number[] = []
   private clock?: number
   private generation = 0
   private since = 0
@@ -48,7 +41,7 @@ export class Session {
   private active = false
   private lastMeter = 0
   private peak = 0
-  private out: Levels = [0, 0]
+  private out = 0
 
   constructor() {
     const prefs = { ...readPreferences() }
@@ -56,14 +49,13 @@ export class Session {
     if (this.ticket) {
       const code = new URLSearchParams(location.hash.slice(1)).get('lang')
       prefs.pair = ['zh', isLanguage(code) ? code : 'en']
-      prefs.volumes = [0.85, 0.85]
+      prefs.volume = 0.85
       history.replaceState(null, '', location.pathname)
       prefs.mode = 'pair'
     }
     this.state = {
       prefs, guest: !!this.ticket, needsTap: false, stage: this.ticket ? 'guest' : 'idle',
-      input: 0, output: [0, 0], seconds: 0, linePair: prefs.pair, lines: [],
-      handoff: false, stereo: true, microphones: [], selected: '',
+      input: 0, output: 0, seconds: 0, linePair: prefs.pair, lines: [],
     }
   }
   get = () => this.state
@@ -122,36 +114,25 @@ export class Session {
     if (!this.state.guest) {
       try { localStorage.setItem('hi-there:preferences', JSON.stringify(prefs)) } catch { /* Memory only. */ }
     }
-    if (patch.volumes) this.engine?.bus?.volume(prefs.volumes)
+    if (patch.volume !== undefined) this.engine?.bus?.volume(prefs.volume)
     if (patch.awake !== undefined) this.keepAwake()
   }
   dismiss() { this.set({ issue: undefined }) }
   clear() { this.set({ lines: [] }) }
-  unmute() {
-    const [left, right] = this.state.prefs.volumes
-    this.configure({ volumes: [left || 0.85, right || 0.85] })
-  }
-  switchMode(mode: Mode) {
-    this.end()
-    this.configure({ mode })
-    void this.begin()
-  }
 
-  async begin({ test = false, resume = false } = {}) {
+  async begin({ resume = false } = {}) {
     const { prefs, guest, status, stage } = this.state
-    if (!['idle', 'guest', 'paused', 'check'].includes(stage)) return
-    if (!test && !navigator.onLine) return this.problem('offline')
-    if (!guest && !test) {
+    if (!['idle', 'guest', 'paused'].includes(stage)) return
+    if (!navigator.onLine) return this.problem('offline')
+    if (!guest) {
       if (status && !status.authorized) return this.set({ issue: 'auth' })
       if (status && !status.configured) { void this.status(); return this.set({ issue: 'key' }) }
-      if (prefs.mode === 'stereo' && prefs.volumes.includes(0)) return this.set({ issue: 'muted' })
     }
     this.continuing = resume
     this.releaseAudio()
     const generation = this.generation
-    const mode = test ? 'stereo' : prefs.mode
-    const handoff = !test && mode === 'stereo' && (!resume || this.state.handoff)
-    this.set({ stage: 'opening', issue: undefined, invite: undefined, handoff, speaking: undefined })
+    const { mode } = prefs
+    this.set({ stage: 'opening', issue: undefined, invite: undefined })
     const engine = this.engine = new AudioEngine({
       frame: level => {
         if (generation !== this.generation) return
@@ -165,17 +146,9 @@ export class Session {
       },
     })
     try {
-      await engine.open(mode, prefs.volumes, guest, prefs.mic)
-      if (!this.state.status && !test) await this.status()
+      await engine.open(mode, prefs.volume, guest)
+      if (!this.state.status) await this.status()
       if (generation !== this.generation) return
-      this.set({ microphones: engine.devices, selected: engine.selected, stereo: !!engine.bus?.stereo })
-      if (guest) return this.connect('pair')
-      if (test) {
-        this.set({ stage: 'check' })
-        if (engine.bus?.stereo) this.sequence()
-        return
-      }
-      if (mode === 'stereo' && !engine.bus?.stereo) return this.problem('mono')
       if (resume && this.cloud) this.startLive()
       else this.connect(mode)
     } catch (err) {
@@ -187,38 +160,12 @@ export class Session {
     this.peak = Math.max(this.peak, level)
     const now = performance.now()
     if (now - this.lastMeter < 84) return
-    this.set({ input: this.peak, output: [...this.out] })
+    this.set({ input: this.peak, output: this.out })
     this.lastMeter = now
     this.peak = 0
-    this.out = [0, 0]
+    this.out = 0
   }
 
-  private sequence() {
-    this.cancelSounds()
-    this.timers.push(window.setTimeout(() => this.chirp(0), 360))
-    this.timers.push(window.setTimeout(() => this.chirp(1), 1450))
-  }
-  private chirp(side: Side) {
-    if (this.state.stage !== 'check') return
-    this.set({ speaking: side })
-    this.engine?.bus?.check(side)
-    this.timers.push(window.setTimeout(() => {
-      this.set({ speaking: undefined })
-    }, side === 0 ? 530 : 780))
-  }
-  replay(side: Side) {
-    this.cancelSounds()
-    this.chirp(side)
-  }
-  private cancelSounds() {
-    this.timers.forEach(t => clearTimeout(t))
-    this.timers = []
-    this.engine?.bus?.clear()
-  }
-  changeMic(mic: string) {
-    this.configure({ mic })
-    void this.begin({ test: true })
-  }
   private startLive() {
     if (this.cloud && this.engine) return void this.cloud.start(this.engine)
     this.connect(this.state.prefs.mode)
@@ -230,19 +177,19 @@ export class Session {
     this.set({ stage: 'connecting' })
     const link: CloudLink = new CloudLink({ mode, pair: this.state.prefs.pair }, this.ticket, {
       event: msg => { if (this.cloud === link) this.event(msg) },
-      play: (side, frame) => {
-        if (this.cloud === link && this.active) this.play(side, new Int16Array(frame))
+      play: frame => {
+        if (this.cloud === link && this.active) this.play(new Int16Array(frame))
       },
     })
     this.cloud = link
     link.open(this.engine)
   }
   unlock() { this.engine?.unlock() }
-  private play(side: Side, pcm: Int16Array) {
+  private play(pcm: Int16Array) {
     if (this.state.guest && !this.engine?.canPlay) return
-    this.out[side] = Math.max(this.out[side], rms(pcm))
+    this.out = Math.max(this.out, rms(pcm))
     if (this.state.guest) this.meter(0)
-    try { this.engine?.bus?.play(side, pcm) } catch { this.problem('slow') }
+    try { this.engine?.bus?.play(pcm) } catch { this.problem('slow') }
   }
   private event(msg: Update) {
     const { guest, prefs } = this.state
@@ -273,12 +220,7 @@ export class Session {
         break
       case 'source':
       case 'caption':
-        if (this.active) {
-          const lines = appendText(this.state.lines, msg, this.run, this.seconds())
-          // The owner can hand over an earbud while the call connects. Keep the
-          // instructions until there is translated speech to read, even in silence.
-          this.set({ lines, handoff: this.state.handoff && (msg.type === 'source' || !msg.delta.trim()) })
-        }
+        if (this.active) this.set({ lines: appendText(this.state.lines, msg, this.run, this.seconds()) })
         break
       case 'paused':
         if (this.state.stage === 'live' || this.state.guest) this.pauseLocal()
@@ -316,7 +258,7 @@ export class Session {
       this.stopClock()
       this.engine?.bus?.clear()
     } else this.releaseAudio()
-    this.set({ stage: 'paused', issue: reason, input: 0, output: [0, 0] })
+    this.set({ stage: 'paused', issue: reason, input: 0, output: 0 })
   }
   private stopClock() {
     if (this.active) {
@@ -333,12 +275,11 @@ export class Session {
   }
   private releaseAudio() {
     this.stopClock()
-    this.cancelSounds()
     this.generation++
     this.engine?.close()
     this.engine = undefined
     this.peak = 0
-    this.out = [0, 0]
+    this.out = 0
   }
   private problem(issue: Problem) {
     const { stage, guest } = this.state
@@ -347,7 +288,7 @@ export class Session {
     this.disconnect()
     this.set({
       issue, stage: guest ? 'left' : inCall ? 'paused' : 'idle',
-      input: 0, output: [0, 0], invite: undefined, speaking: undefined,
+      input: 0, output: 0, invite: undefined,
     })
   }
   cancel() {
@@ -360,8 +301,8 @@ export class Session {
     this.disconnect()
     this.continuing = false
     this.set({
-      stage: this.state.guest ? 'left' : 'idle', issue: undefined, speaking: undefined,
-      handoff: false, invite: undefined, input: 0, output: [0, 0],
+      stage: this.state.guest ? 'left' : 'idle', issue: undefined,
+      invite: undefined, input: 0, output: 0,
     })
   }
 }

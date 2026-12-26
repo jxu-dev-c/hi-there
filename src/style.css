@@ -102,24 +102,12 @@ svg { display: block; flex-shrink: 0 }
 .orange-halo { left: 40%; background: radial-gradient(ellipse, #ffd49e7a 0%, #ffe6ce82 31%, transparent 69%) }
 .objects { position: absolute; display: flex; align-items: center; justify-content: space-between;
   width: 92%; height: 100%; top: 1%; animation: reveal .4s cubic-bezier(.25,.72,.3,1) both }
-.bud {
-  width: 46%; height: 90%; display: flex; justify-content: center; align-items: center;
-  filter: drop-shadow(2px 14px 12px #38577e2b) drop-shadow(1px 3px 3px #17263c0a);
-  position: relative;
-}
-.bud img {
-  position: absolute; flex: none; height: auto; width: auto; max-height: 100%; max-width: 221%;
-  object-fit: contain; -webkit-user-select: none; user-select: none;
-}
-.bud-left img { clip-path: inset(0 50% 0 0); transform: translateX(25%) rotate(-3deg); transform-origin: 25% 50% }
-.bud-right img { clip-path: inset(0 0 0 50%); transform: translateX(-25%) rotate(3deg); transform-origin: 75% 50% }
-.bud-right { filter: drop-shadow(-2px 14px 12px #975b3123) drop-shadow(-1px 3px 3px #17263c09) }
 /* The whole row opens the system language menu, including its label. */
 .setup {
   --action-height: clamp(64px, 8.4svh, 76px);
   --field-height: clamp(70px, 10svh, 94px);
   --gap: clamp(24px, 4svh, 42px);
-  width: 100%; flex: none; padding-bottom: clamp(24px, 8svh, 92px); container-type: inline-size;
+  width: 100%; flex: none; padding-bottom: clamp(24px, 8svh, 92px);
   position: relative;
 }
 .selectors {
@@ -150,38 +138,12 @@ svg { display: block; flex-shrink: 0 }
 .lang-name strong { font-weight: 660; font-synthesis: weight }
 .lang-name svg { stroke-width: 2.5 }
 .lang-name strong:lang(zh-Hans) { letter-spacing: .02em }
-.language.tint-1, .assignment.tint-1 { --tint: #b94a0b }
+.language.tint-1 { --tint: #b94a0b }
 .start {
   min-height: var(--action-height); font-size: 1.5rem; letter-spacing: -.02em; font-weight: 630;
   border-radius: 23px; gap: 10px; margin-top: var(--gap);
 }
 .start svg { stroke-width: 2.15 }
-.assignments {
-  display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px;
-  min-height: calc(var(--field-height) * 2 - 54px);
-}
-.assignment {
-  display: flex; flex-direction: column; align-items: center; text-align: center; justify-content: center;
-  gap: 9px; background: var(--glass); border-radius: 24px; box-shadow: var(--shadow); padding: 17px 8px;
-}
-.assignment > span {
-  display: flex; justify-content: center; align-items: center; flex-wrap: wrap; gap: 7px;
-  color: var(--tint); font-size: 1.125rem; font-weight: 620;
-}
-.assignment b {
-  display: grid; place-items: center; background: var(--tint-bg); height: 1.65em;
-  min-width: 1.65em; border-radius: 9px; font-weight: 730;
-}
-.assignment strong { font-weight: 640; font-size: clamp(1.25rem, 5.65vw, 1.55rem); line-height: 1.32; text-wrap: balance; overflow-wrap: anywhere }
-.ready {
-  display: flex; align-items: center; justify-content: center; text-align: center;
-  min-height: calc(54px + var(--gap)); gap: 10px; font-size: 1.14rem; font-weight: 520;
-}
-.ready .bars { color: var(--accent); width: 45px; gap: 2px }
-.handoff .objects { animation: none }
-.handoff .setup { animation: sheet-in .24s ease-out both }
-.handoff .live-actions { padding: 0; max-width: none }
-.handoff .live-actions button, .cancel-start { min-height: var(--action-height); font-size: 1.2rem }
 .phone-mini {
   height: min(71%, 238px); max-width: 38%; aspect-ratio: .524; transform: rotate(-9deg); margin-left: 9%;
   position: relative; border-radius: 21%/11%; border: 4px solid var(--ink);
@@ -205,10 +167,7 @@ svg { display: block; flex-shrink: 0 }
 .speech-art.tint-1:after { inset: auto 15% -13% auto; transform: scaleX(-1) }
 .bars { display: inline-flex; justify-content: center; align-items: center; gap: 3px; width: 62px; height: 24px }
 .bars span { width: 3px; border-radius: 5px; background: currentColor; transition: height .12s; min-height: 2px }
-.bars.animated span { animation: listen .54s ease-in-out alternate infinite }
 @keyframes reveal { from { opacity: 0; transform: scale(.92) translateY(5px) } to { opacity: 1; transform: scale(1) translateY(0) } }
-@keyframes listen { from { transform: scaleY(.32) } to { transform: scaleY(1) } }
-
 /* Native dialogs keep keyboard focus and background scrolling out of sheets. */
 html:has(dialog[open]) { overflow: hidden }
 .sheet {
@@ -240,7 +199,7 @@ html:has(dialog[open]) { overflow: hidden }
 .modes .row { min-height: 70px; gap: 14px; font-weight: 570; font-size: 17px }
 .modes .row small { font-weight: 420; margin-top: 1px }
 .modes .row[aria-pressed=true] > svg { color: var(--accent) }
-.volume-rows .tint-0, .volume-rows .tint-1 { gap: 9px; padding-right: 5px }
+.volume-rows .tint-0 { gap: 9px; padding-right: 5px }
 .volume-label { font-size: 14px; width: 38%; min-width: 90px; color: var(--tint); font-weight: 550 }
 .volume-rows input { flex: 1; min-width: 0; margin: 0; accent-color: var(--tint); height: 44px }
 .volume-rows .icon-button { box-shadow: none; background: none }
@@ -251,21 +210,10 @@ html:has(dialog[open]) { overflow: hidden }
 .fine, .version { font-size: 13px; line-height: 1.6; color: var(--muted); margin: 11px 11px 0 }
 .version { text-align: center; font-size: 12px; color: var(--subtle); margin-top: 18px }
 .intro { font-size: 15px; text-align: center; color: var(--muted); line-height: 1.6 }
-.sound-check, .invite, .empty, .loading, .error-view { display: flex; align-items: center; flex-direction: column; text-align: center }
-.listen-check { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); width: 100%; gap: 12px; margin: 22px 0 14px }
-.listen { position: relative; flex-direction: column; background: var(--surface); border-radius: 21px; gap: 6px; color: var(--tint); min-height: 133px; transition: background-color .22s, transform .22s; box-shadow: var(--round-shadow) }
-.listen strong { font-size: 16px; font-weight: 620; margin-top: 5px }
-.listen > span:not(.bars) { color: var(--muted); font-size: 13px; font-weight: 460 }
-.listen[data-playing=true] { background: var(--tint-bg); box-shadow: 0 0 0 1.6px var(--tint); transform: scale(1.015) }
-.listen .bars { height: 27px; width: 64px }
-.mic-choose { display: flex; align-items: center; justify-content: center; gap: 7px; color: var(--muted); width: 100%; min-height: 46px; position: relative; padding: 0 8px; font-size: 14px; margin: 0 auto 15px }
-.mic-choose > span:first-of-type { white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
-.mic-choose .bars { width: 51px; color: var(--accent); gap: 2px; height: 21px; flex-shrink: 0 }
-.mic-choose select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px }
-.sound-check > .text-button:last-child { margin-top: 9px; color: var(--muted); font-size: 14px }
+.invite, .empty, .loading, .error-view { display: flex; align-items: center; flex-direction: column; text-align: center }
 .guide { padding: 4px 5px 21px; font-size: 15px; color: var(--muted); line-height: 1.75 }
 .guide h3 { font-size: 17px; font-weight: 630; color: var(--ink); margin: 20px 0 5px }
-.route-actions, .record-tools, .record-info { display: flex; align-items: center; justify-content: space-between; padding: 10px 0 0 }
+.record-tools, .record-info { display: flex; align-items: center; justify-content: space-between; padding: 10px 0 0 }
 .empty { padding: 45px 0 55px; gap: 10px }
 .empty svg { color: var(--subtle); margin-bottom: 12px }
 .empty strong { font-size: 18px; font-weight: 610 }
@@ -282,7 +230,6 @@ html:has(dialog[open]) { overflow: hidden }
 .invite .text-button { margin-top: 9px }
 .invite .primary { margin-top: 25px }
 .round-symbol { display: grid; place-items: center; width: 74px; height: 74px; margin: 12px auto 20px; background: var(--light-blue); color: var(--accent); border-radius: 50% }
-.error-text { color: var(--red); font-size: 14px; padding: 4px 0 12px }
 .error-view { gap: 16px; padding: 9px 0 4px }
 .error-view p { font-size: 16px; color: var(--muted); line-height: 1.65; margin: 0 8px 8px }
 .loading { gap: 13px; margin: 24px 0 2px }
@@ -346,7 +293,6 @@ html:has(dialog[open]) { overflow: hidden }
 }
 @media (min-width: 950px) and (min-height: 740px) {
   .home-body { width: min(100%,500px) }
-  .bud img { max-width: 234% }
 }
 @media (max-height: 735px) and (orientation: portrait) {
   .topbar { height: 66px }
@@ -360,9 +306,6 @@ html:has(dialog[open]) { overflow: hidden }
   .language { padding-inline: 16px; font-size: 1.2rem }
   .lang-name { gap: 4px }
   .brand { font-size: 23px }
-  .assignments { gap: 10px }
-  .assignment > span { font-size: 1rem }
-  .assignment strong { font-size: 1.12rem }
   .views { gap: 0 }
   .volume-label { font-size: 13px }
 }
@@ -379,11 +322,6 @@ html:has(dialog[open]) { overflow: hidden }
   .setup { padding: 10px 0; --gap: 18px; --action-height: 54px; --field-height: 61px }
   .language { font-size: 1.24rem; padding: 10px 18px }
   .start { border-radius: 18px; font-size: 1.3rem }
-  .assignments { gap: 10px }
-  .assignment { gap: 5px; padding: 9px 5px; border-radius: 19px }
-  .assignment > span { font-size: 1rem }
-  .assignment strong, .ready { font-size: 1.07rem }
-  .ready { min-height: 54px }
   .segmented button { font-size: 13px; gap: 3px }
   .text-button { font-size: 14px }
   .live { min-height: 306px; max-width: none; gap: 2px }
@@ -410,16 +348,6 @@ html:has(dialog[open]) { overflow: hidden }
   .language { font-size: 1.12rem; padding-inline: 14px }
   .lang-name { gap: 4px }
 }
-/* At large text sizes give each ear its own row so words stay intact. */
-@container (width < 13rem) {
-  .assignment { grid-column: 1 / -1; flex-flow: row wrap; gap: 3px 12px; padding: 8px }
-  .assignment > span, .assignment strong, .ready { font-size: 1rem }
-  .assignment b { font-size: .84em }
-  .ready { padding-block: 10px; text-wrap: balance; min-height: 60px }
-  .ready .bars { display: none }
-  .handoff .live-actions { grid-template-columns: 1fr 1fr; gap: 10px }
-  .handoff .live-actions button { font-size: min(1rem, 8cqi) }
-}
 @media (prefers-color-scheme: dark) {
   :root {
     --paper: #10131a; --surface: #202630; --glass: #252b35e8; --panel: #171b23;
@@ -430,12 +358,11 @@ html:has(dialog[open]) { overflow: hidden }
     --shadow: 0 3px 20px #0002,inset 0 0 0 1px #ffffff09;
   }
   .home { background: transparent }
-  .language.tint-1, .assignment.tint-1 { --tint: var(--orange) }
+  .language.tint-1 { --tint: var(--orange) }
   .segmented { background: #1e232d }
   .segmented::before { background: #343c48 }
   .halo { opacity: .3 }
   .waves { opacity: .7 }
-  .bud img { filter: brightness(.91) }
   .phone-mini { border-color: #080a10 }
   .island { background: #090c12 }
   .sheet::backdrop { background: #05091383 }

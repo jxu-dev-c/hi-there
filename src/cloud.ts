@@ -6,7 +6,7 @@ import { ListenerRelay } from './relay'
 
 type Hooks = {
   event: (event: Update) => void
-  play: (side: Side, frame: ArrayBuffer) => void
+  play: (frame: ArrayBuffer) => void
 }
 type Peer = { pc: RTCPeerConnection, data: RTCDataChannel, mic: MediaStreamTrack, ready: boolean }
 
@@ -77,7 +77,7 @@ export class CloudLink {
   private listenerData(data: ArrayBuffer | string) {
     if (this.gone) return
     if (data instanceof ArrayBuffer) {
-      if (this.ticket && this.running && data.byteLength === FRAME_SAMPLES * 2) this.hooks.play(1, data)
+      if (this.ticket && this.running && data.byteLength === FRAME_SAMPLES * 2) this.hooks.play(data)
       return
     }
     let event: Update
@@ -131,9 +131,8 @@ export class CloudLink {
       if (signal.aborted || this.config.mode === 'text' || track.kind !== 'audio') return
       engine.receive(track, frame => {
         if (!this.running || signal.aborted) return
-        if (this.config.mode === 'pair' && side === 1) {
-          this.relay?.send(frame)
-        } else this.hooks.play(side, frame)
+        if (side === 1) this.relay?.send(frame)
+        else this.hooks.play(frame)
       })
     }
     const lost = () => { if (!signal.aborted) this.fail('offline') }

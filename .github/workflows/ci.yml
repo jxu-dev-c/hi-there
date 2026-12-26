@@ -33,8 +33,8 @@ jobs:
         run: npm test
       - name: Install Playwright browsers
         run: npx playwright install --with-deps --only-shell chromium webkit
-      - name: Verify channel isolation and silence after pause
-        run: npm run test:stereo
+      - name: Verify local volume, mute and silence after pause
+        run: npm run test:playback
       - name: Exercise mobile UI with synthetic audio
         run: npm run test:ui
       - name: Save diagnostics on failure

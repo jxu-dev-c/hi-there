@@ -8,14 +8,14 @@ async function capture(page: Page, name: string) {
 async function synthetic(page: Page, kind = 'mic') {
   await page.addInitScript(mode => {
     const tracks: MediaStreamTrack[] = []
-    const test = { opened: 0, frames: 0, get active() { return tracks.filter(t => t.readyState === 'live').length }, received: [0,0] }
+    const test = { opened: 0, frames: 0, get active() { return tracks.filter(t => t.readyState === 'live').length }, relayed: 0, played: 0, echoCancellation: false }
     Object.assign(window, { probe: test })
     const NativeSocket = window.WebSocket
     window.WebSocket = class extends NativeSocket {
       constructor(url: string | URL, protocols?: string | string[]) {
         super(url, protocols)
         this.addEventListener('message', e => {
-          if (e.data instanceof ArrayBuffer && new Uint8Array(e.data)[4]) test.received[1]!++
+          if (e.data instanceof ArrayBuffer && new Uint8Array(e.data)[4]) test.relayed++
         })
       }
     }
@@ -50,7 +50,6 @@ async function synthetic(page: Page, kind = 'mic') {
         this.ontrack?.({ track:dest.stream.getAudioTracks()[0]! })
         const words = this.side === 0 ? ['第一班火车','七点半发车。','你可以在车站买票。'] : ['What time',' is the first train',' to the airport?']
         setTimeout(() => this.emit({type:'session.input_transcript.delta',delta:'请问，机场首班车几点出发？',start_ms:0,end_ms:60}), 75)
-        if (mode === 'quiet') return
         words.forEach((delta,i) => setTimeout(() => this.emit({
           type:'session.output_transcript.delta',start_ms:i*180 + 120,end_ms:i*180 + 300,delta,
         }),i*180 + 120))
@@ -58,17 +57,15 @@ async function synthetic(page: Page, kind = 'mic') {
       close() { void this.context?.close(); this.context = undefined }
     }
     Object.defineProperty(window,'RTCPeerConnection',{value:Peer})
-    // Observe the speaker side after demultiplexing, never the raw microphone.
+    // Count only audio queued on this phone, separately from relay traffic.
     const connect = AudioNode.prototype.connect
-    const destinations = new WeakMap<AudioNode,number>()
+    const destinations = new WeakSet<AudioNode>()
     Object.defineProperty(GainNode.prototype,'connect',{value:function(this:GainNode, other:AudioNode, output?:number, input?:number){
-      if(other instanceof ChannelMergerNode) destinations.set(this,input || 0)
-      else if (mode !== 'deny' && other instanceof AudioDestinationNode && this.gain.value > 0) destinations.set(this,0)
+      if (other instanceof AudioDestinationNode && this.gain.value > 0) destinations.add(this)
       return Reflect.apply(connect,this,[other,output ?? 0,input ?? 0])
     }})
     Object.defineProperty(AudioBufferSourceNode.prototype,'connect',{value:function(this:AudioBufferSourceNode,other:AudioNode){
-      const side = destinations.get(other)
-      if (this.buffer?.length === 960 && side !== undefined) test.received[side]!++
+      if (this.buffer?.length === 960 && destinations.has(other)) test.played++
       return Reflect.apply(connect,this,[other])
     }})
     const nativeFetch = window.fetch
@@ -81,8 +78,10 @@ async function synthetic(page: Page, kind = 'mic') {
     }
     const devices = new EventTarget()
     Object.defineProperty(navigator, 'mediaDevices', { value: devices })
-    Object.defineProperty(devices, 'getUserMedia', { value: async () => {
+    Object.defineProperty(devices, 'getUserMedia', { value: async ({ audio }: {audio: MediaTrackConstraints}) => {
       test.opened++
+      test.echoCancellation = audio.echoCancellation === true ||
+        !!(typeof audio.echoCancellation === 'object' && audio.echoCancellation.ideal)
       if (mode === 'deny') throw new DOMException('denied', 'NotAllowedError')
       if (mode === 'slow') await new Promise(resolve => setTimeout(resolve, 1100))
       const ctx = new AudioContext()
@@ -104,10 +103,9 @@ async function synthetic(page: Page, kind = 'mic') {
       { deviceId: 'builtin', label: 'iPhone 麦克风', kind: 'audioinput' },
       { deviceId: 'other', label: 'Headset', kind: 'audioinput' },
     ] })
-    if (mode === 'mono') Object.defineProperty(AudioDestinationNode.prototype, 'maxChannelCount', { get: () => 1 })
   }, kind)
 }
-const stats = (page: Page) => page.evaluate(() => (window as unknown as { probe: { opened: number, frames: number, active: number, received: number[] } }).probe)
+const stats = (page: Page) => page.evaluate(() => (window as unknown as { probe: { opened: number, frames: number, active: number, played: number, relayed: number, echoCancellation: boolean } }).probe)
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true })
 const tap = async (page: Page, name: string) => { await button(page, name).click({ timeout: 6500 }) }
 const waitForWords = async (page: Page) => {
@@ -149,7 +147,10 @@ test('home has only two native language menus, Start, and settings at every scre
   await page.emulateMedia({ colorScheme:'dark' })
   await capture(page, 'dark')
   await tap(page, '设置')
-  await expect(button(page,'共用耳机')).toHaveAttribute('aria-pressed','true')
+  await expect(page.getByRole('group',{name:'收听方式'}).getByRole('button')).toHaveCount(2)
+  await expect(button(page,'双机收听')).toHaveAttribute('aria-pressed','true')
+  await expect(button(page,'仅看字幕')).toBeVisible()
+  await capture(page,'settings')
   await page.getByRole('switch',{name:'同传时保持屏幕常亮'}).click()
   await tap(page,'对话记录')
   await expect(page.getByText('还没有对话记录')).toBeVisible()
@@ -157,69 +158,58 @@ test('home has only two native language menus, Start, and settings at every scre
   await expect(page.getByRole('dialog')).toHaveCount(0)
 })
 
-test('one Start shows both ear assignments until the first translation, without a sound check or confirmation', async ({ page }) => {
-  await synthetic(page,'quiet')
+test('one Start opens a QR invitation, closing it releases the host mic without a paid connection', async ({ page }) => {
+  await synthetic(page)
   await page.goto('/')
+  await expect(page.locator('.mode-pair')).toBeVisible()
   await tap(page,'Start')
-  await expect(page.getByText('左耳自己戴')).toBeVisible()
-  await expect(page.getByText('右耳给对方')).toBeVisible()
-  await expect(page.getByText('戴好就可以说话了')).toBeVisible()
-  await expect(page.locator('.assignment').first()).toHaveText('L中文左耳自己戴')
-  await expect(page.locator('.assignment').last()).toHaveText('REnglish右耳给对方')
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await capture(page, 'handoff')
-  expect(await stats(page)).toMatchObject({ active:1, opened:1, frames:1 })
-  await tap(page, '暂停')
-  expect((await stats(page)).active).toBe(0)
-  await tap(page, '继续同传')
-  await expect(page.getByText('戴好就可以说话了')).toBeVisible()
-  await tap(page,'结束')
-  await expect(button(page,'Start')).toBeVisible()
-  await menu(page,'They speak').selectOption('zh')
-  await tap(page,'Start')
-  await expect(page.locator('.assignment').first()).toHaveText('LEnglishWear the left')
-  await expect(page.locator('.assignment').last()).toHaveText('R中文Pass the right')
-  await expect(page.getByText('Start talking when ready')).toBeVisible()
-  await tap(page, 'End')
-  expect((await stats(page)).active).toBe(0)
+  await expect(page.getByText('扫码加入收听')).toBeVisible()
+  await expect(page.locator('.invite img')).toBeVisible()
+  expect(await stats(page)).toMatchObject({frames:0,opened:1,active:1,echoCancellation:true,played:0})
+  await tap(page,'关闭')
+  expect(await stats(page)).toMatchObject({frames:0,active:0})
 })
 
-test('large text keeps the full native menus and both ear instructions readable on a small screen', async ({ page }) => {
-  await synthetic(page,'quiet')
+test('upgrading retains languages, forgets the retired mode, and uses one local volume', async ({ page }) => {
+  await page.goto('/')
+  await page.evaluate(() => localStorage.setItem('hi-there:preferences',JSON.stringify({
+    mode:'stereo', pair:['zh','fr'], volumes:[0.4,0.2], face:true, awake:false, mic:'old-device',
+  })))
+  await page.reload()
+  await expect(menu(page,'They speak')).toHaveValue('fr')
+  await expect(page.locator('.mode-pair')).toBeVisible()
+  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('hi-there:preferences')!)))
+    .toEqual({mode:'pair', pair:['zh','fr'], volume:0.85, awake:false})
+  await tap(page,'设置')
+  await expect(page.getByRole('slider')).toHaveCount(1)
+  await tap(page,'静音')
+  await expect(page.getByRole('slider')).toHaveValue('0')
+  await tap(page,'取消静音')
+  await expect(page.getByRole('slider')).toHaveValue('85')
+})
+
+test('large text keeps the language menus and invitation readable on a small screen', async ({ page }) => {
+  await synthetic(page)
   await page.setViewportSize({width:375,height:667})
   await page.goto('/')
   await page.addStyleTag({content: ':root { font-size: 200% }'})
   await menu(page,'I speak').selectOption('es')
   await menu(page,'They speak').selectOption('pt')
-  await expect(button(page, 'Start')).toBeInViewport({ratio:1})
-  await expect(menu(page, 'They speak')).toHaveValue('pt')
-  await tap(page, 'Start')
-  await expect(page.getByText('Ya pueden hablar')).toBeVisible()
-  const [left, right] = await page.locator('.assignment').evaluateAll(cards => cards.map(card => card.getBoundingClientRect()))
-  expect(right!.top).toBeGreaterThan(left!.bottom)
-  await expect(button(page, 'Finalizar')).toBeInViewport({ratio:1})
+  await expect(button(page,'Start')).toBeInViewport({ratio:1})
+  await tap(page,'Start')
+  await expect(page.locator('.invite img')).toBeInViewport({ratio:1})
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(375)
-  await tap(page, 'Finalizar')
+  await tap(page, '关闭')
   expect((await stats(page)).active).toBe(0)
 })
 
-test('sound test is local, streaming uses two channels, pause releases mic, resume and erase', async ({ page }) => {
+test('conversation history, pause, resume and erase work without audio playback', async ({ page }) => {
   await synthetic(page)
   await page.goto('/')
-  await tap(page, '设置')
-  await capture(page,'settings')
-  await tap(page, '试听左右耳')
-  await expect(page.getByRole('heading', { name:'试听左右耳' })).toBeVisible()
-  await capture(page,'check')
-  await tap(page,'试听完成')
-  expect(await stats(page)).toMatchObject({ active: 0, frames: 0 })
+  await chooseMode(page,'仅看字幕')
   await tap(page, 'Start')
   await waitForWords(page)
-  await expect.poll(async () => (await stats(page)).received.every(x => x > 0)).toBe(true)
-  const s = await stats(page)
-  expect(s.active).toBe(1)
-  expect(s.received.every(x => x > 0)).toBe(true)
-  await capture(page,'live')
+  expect(await stats(page)).toMatchObject({played:0, active:1})
   await tap(page, '核对原话')
   await expect(page.getByText('请问，机场首班车几点出发？')).toHaveCount(1)
   await tap(page, '仅译文')
@@ -246,19 +236,6 @@ test('sound test is local, streaming uses two channels, pause releases mic, resu
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('第一班')
 })
 
-test('a device notification during Start does not interrupt the first sentence or the reply', async ({ page }) => {
-  await synthetic(page, 'device-notice')
-  await page.goto('/')
-  await tap(page, 'Start')
-  await waitForWords(page)
-  const before = await stats(page)
-  await page.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')))
-  await expect.poll(async () => (await stats(page)).received.every((n, i) => n > before.received[i]! + 5)).toBe(true)
-  expect(await stats(page)).toMatchObject({ opened: 1, active: 1, frames: 1 })
-  await expect(page.getByRole('dialog')).toHaveCount(0)
-  await tap(page, '结束')
-})
-
 test('text-only keeps translating through device notifications without playing audio', async ({ page }) => {
   await synthetic(page)
   await page.goto('/')
@@ -269,7 +246,7 @@ test('text-only keeps translating through device notifications without playing a
   await expect(button(page,'暂停')).toBeVisible()
   await page.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')))
   await waitForWords(page)
-  expect((await stats(page)).received).toEqual([0,0])
+  expect((await stats(page)).played).toBe(0)
   await expect(page.locator('.flipped')).toHaveCount(1)
   await capture(page,'face')
   await tap(page,'翻转对方的字幕')
@@ -280,9 +257,8 @@ test('text-only keeps translating through device notifications without playing a
 })
 
 test('a guest receives only their language and never opens the microphone', async ({ page, browser, baseURL }) => {
-  await synthetic(page)
+  await synthetic(page,'device-notice')
   await page.goto('/')
-  await chooseMode(page,'双机收听')
   await tap(page,'Start')
   await expect(page.getByText('扫码加入收听')).toBeVisible()
   await capture(page,'invite')
@@ -302,12 +278,13 @@ test('a guest receives only their language and never opens the microphone', asyn
     await guest.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')))
     await expect(page.getByText('第一班火车七点半发车。你可以在车站买票。')).toBeVisible()
     await expect(guest.getByText('What time is the first train to the airport?')).toBeVisible()
-    expect((await stats(page)).received[1]).toBe(0)
-    await expect.poll(async () => (await stats(guest)).received[1]).toBeGreaterThan(0)
-    const listen = await stats(guest)
-    expect(listen.opened).toBe(0)
-    expect(listen.received[0]).toBe(0)
-    expect(listen.received[1]).toBeGreaterThan(0)
+    const before = await stats(page)
+    await page.evaluate(() => navigator.mediaDevices.dispatchEvent(new Event('devicechange')))
+    await expect.poll(async () => (await stats(page)).played).toBeGreaterThan(before.played + 5)
+    expect(await stats(page)).toMatchObject({ opened:1,active:1,frames:1,relayed:0,echoCancellation:true })
+    await expect.poll(async () => (await stats(guest)).relayed).toBeGreaterThan(0)
+    expect((await stats(guest)).opened).toBe(0)
+    await capture(page,'live')
     await expect(page.getByText('What time', { exact: false })).toHaveCount(0)
     await expect(guest.getByText('第一班', { exact:false })).toHaveCount(0)
     await expect(guest.getByText('请问，机场首班车几点出发？')).toHaveCount(0)
@@ -338,21 +315,6 @@ test('cancel while waiting for the OS microphone response stops a late track', a
   await page.waitForTimeout(1300)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(await stats(page)).toMatchObject({ active:0, frames:0, opened:1 })
-})
-
-test('mono route cannot start split playback, fallback is accessible', async ({ page }) => {
-  await synthetic(page,'mono')
-  await page.goto('/')
-  await tap(page,'Start')
-  await expect(page.getByRole('heading',{name:'耳机无法分开播放'})).toBeVisible()
-  expect(await stats(page)).toMatchObject({ active:0,frames:0 })
-  await tap(page,'改为仅看字幕')
-  await waitForWords(page)
-  expect((await stats(page)).received).toEqual([0,0])
-  await tap(page,'结束')
-  await tap(page, '设置')
-  await expect(button(page,'仅看字幕')).toHaveAttribute('aria-pressed','true')
-  expect((await stats(page)).active).toBe(0)
 })
 
 test('localized listener entry does not request any microphone or permission', async ({ page }) => {
@@ -386,20 +348,4 @@ test('switching away pauses, a lost network releases the microphone, and the con
   await tap(page,'继续同传')
   await expect(button(page,'暂停')).toBeVisible()
   await tap(page,'结束')
-})
-
-test('a muted ear can be restored with a single tap before starting', async ({ page }) => {
-  await synthetic(page)
-  await page.goto('/')
-  await tap(page,'设置')
-  await tap(page,'左耳静音')
-  await tap(page,'关闭')
-  await tap(page,'Start')
-  await expect(page.getByText('耳机已静音')).toBeVisible()
-  expect(await stats(page)).toMatchObject({ active:0, frames:0, opened:0 })
-  await tap(page,'恢复音量并开始')
-  await waitForWords(page)
-  await expect.poll(async () => (await stats(page)).received.every(x => x > 0)).toBe(true)
-  await tap(page,'结束')
-  expect((await stats(page)).active).toBe(0)
 })

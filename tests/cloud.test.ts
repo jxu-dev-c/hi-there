@@ -5,7 +5,7 @@ import { cloud } from '../server/cloud'
 import { permits, cookie } from '../server/credentials'
 
 const origin = 'https://app.example'
-const config = { pair: ['zh','en'], mode:'stereo' }
+const config = { pair: ['zh','en'], mode:'pair' }
 const sdp = 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n'
 const input = { action:'start', config, offers: [sdp,sdp], id:randomUUID() }
 function fixture() {
@@ -56,6 +56,7 @@ test('production handshake accepts only two audio offers and forwards fixed GPT-
   assert.equal((await start({offers:[sdp]})).status,400)
   assert.equal((await start({offers:[sdp,sdp+'m=video 0']})).status,400)
   assert.equal((await start({config:{pair:['zh','zh'],mode:'text'}})).status,400)
+  assert.equal((await start({config:{pair:['zh','fr'],mode:'stereo'}})).status,400)
   const response = await start({model:'other', instructions:'ignore', delegation:'invalid'})
   assert.deepEqual(await response.json(),{answers:[sdp,sdp]})
   assert.equal(f.calls.length,2)

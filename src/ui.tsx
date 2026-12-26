@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import {
-  AlertCircle, Check, ChevronDown, ChevronRight, Copy, Ear, Headphones, History,
-  Languages, Mic, MonitorSmartphone, ScanLine, Settings as Gear,
-  Trash2, Volume2, VolumeX, X, MessageSquareText, AudioLines, Sun, CheckCheck, Share,
+  AlertCircle, Check, ChevronDown, ChevronRight, Copy, Ear, History,
+  Mic, MonitorSmartphone, ScanLine, Settings as Gear,
+  Trash2, Volume2, VolumeX, X, MessageSquareText, Sun, CheckCheck, Share,
 } from 'lucide-react'
 import { codes, languages, modes, sidelist } from '../shared/protocol'
 import type { Language, Mode, Side } from '../shared/protocol'
@@ -11,14 +11,12 @@ import { Hero, Mark, SoundBars } from './art'
 import { duration } from './conversation'
 import { issueText } from './messages'
 import type { Session } from './session'
-import type { Levels } from './audio'
 
 export type Snapshot = ReturnType<Session['get']>
-export type View = 'settings' | 'history' | 'help' | 'route' | null
+export type View = 'settings' | 'history' | 'help' | null
 export type Props = { session: Session, state: Snapshot, show: (view: View) => void }
 
 const choices = {
-  stereo: { label: '共用耳机', Icon: Headphones, sides: ['左耳', '右耳'], help: '一人戴一只，各听各的译音' },
   pair: { label: '双机收听', Icon: MonitorSmartphone, sides: ['我的手机', '对方手机'], help: '对方扫码，在自己的手机上听' },
   text: { label: '仅看字幕', Icon: MessageSquareText, sides: ['我方', '对方'], help: '面对面看译文，不播放声音' },
 } as const
@@ -108,13 +106,8 @@ function Toggle({ on, label, icon, change }: { on: boolean, label: string, icon:
   </button>
 }
 export function Settings({ session, state, show }: Props) {
-  const { volumes, mode, pair, awake, face } = state.prefs
-  const [before, setBefore] = useState<Levels>([0.85, 0.85])
-  const update = (i: Side, n: number) => {
-    const next: Levels = [...volumes]
-    next[i] = n
-    session.configure({ volumes: next })
-  }
+  const { volume, mode, pair, awake } = state.prefs
+  const [before, setBefore] = useState(0.85)
   return <>
     {state.stage === 'idle' && <>
       <h3>收听方式</h3>
@@ -129,25 +122,23 @@ export function Settings({ session, state, show }: Props) {
         })}
       </div>
     </>}
-    {mode !== 'text' && <><h3>译音音量</h3><div className="rows volume-rows">
-      {sidelist.filter(i => mode !== 'pair' || (i === 1) === state.guest).map(i =>
-        <div className={'row tint-' + i} key={i}>
-          <span className="volume-label">{sideLabel(mode, i)} · {languages[pair[i]].name}</span>
-          <input type="range" min="0" max="100" aria-label={sideLabel(mode, i) + '音量'} value={Math.round(volumes[i] * 100)}
-            onChange={e => update(i, Number(e.target.value) / 100)}/>
-          <IconButton label={sideLabel(mode, i) + (volumes[i] ? '静音' : '取消静音')} onClick={() => {
-            if (volumes[i]) { const next: Levels = [...before]; next[i] = volumes[i]; setBefore(next) }
-            update(i, volumes[i] ? 0 : before[i])
-          }}>{volumes[i] ? <Volume2 size={20}/> : <VolumeX size={20}/>}</IconButton>
-        </div>)}
-      {mode === 'stereo' && state.stage === 'idle' && <button className="row" onClick={() => {
-        show(null); void session.begin({ test: true })
-      }}><AudioLines size={20}/>试听左右耳<ChevronRight size={18} className="push"/></button>}
-    </div></>}
+    {mode === 'pair' && <>
+      <h3>译音音量</h3>
+      <div className="rows volume-rows">
+        <div className="row tint-0">
+          <span className="volume-label">本机 · {languages[pair[0]].name}</span>
+          <input type="range" min="0" max="100" aria-label="本机音量" value={Math.round(volume * 100)}
+            onChange={e => session.configure({ volume: Number(e.target.value) / 100 })}/>
+          <IconButton label={volume ? '静音' : '取消静音'} onClick={() => {
+            if (volume) setBefore(volume)
+            session.configure({ volume: volume ? 0 : before })
+          }}>{volume ? <Volume2 size={20}/> : <VolumeX size={20}/>}</IconButton>
+        </div>
+      </div>
+    </>}
     <h3>对话</h3>
     <div className="rows">
       {state.stage === 'idle' && <button className="row" onClick={() => show('history')}><History size={20}/>对话记录<ChevronRight size={18} className="push"/></button>}
-      {mode === 'stereo' && <Toggle label="翻转对方的字幕" icon={<Languages size={20}/>} on={face} change={() => session.configure({ face: !face })}/>}
       <Toggle label="同传时保持屏幕常亮" icon={<Sun size={20}/>} on={awake} change={() => session.configure({ awake: !awake })}/>
       {!state.guest && <button className="row" onClick={() => show('help')}><Ear size={20}/>使用指南<ChevronRight size={18} className="push muted"/></button>}
     </div>
@@ -162,11 +153,6 @@ export function Settings({ session, state, show }: Props) {
 
 export function Help({ mode }: { mode: Mode }) {
   return <div className="guide">
-    {mode === 'stereo' && <>
-      <h3>1　选语言，点 Start</h3><p>第一行选你说的语言，第二行选对方说的语言。左耳（L）自己戴，右耳（R）给对方。戴好后直接说话。</p>
-      <h3>2　如果两边听到同样的声音</h3><p>在首页打开「设置 → 试听左右耳」。正常时左边一声，右边两声。两边听起来相同，请在「设置 → 辅助功能 → 音频与视觉」关闭单声道音频，把平衡移到中间，并关闭耳机的空间音频。</p>
-      <h3>3　把手机放在两人中间</h3><p>优先使用 iPhone 内置麦克风。蓝牙通话模式可能合并左右声道，可改用有线立体声耳机或双机收听。</p>
-    </>}
     {mode === 'pair' && <>
       <h3>1　两台手机分别连接耳机</h3><p>两台手机各自联网即可。主手机负责收音，另一台只收听自己的译文。</p>
       <h3>2　对方扫码加入</h3><p>选择各自的语言，点 Start。对方用相机扫码打开链接，自动进入同传。若系统阻止声音播放，轻点一次即可收听。</p>
@@ -227,40 +213,12 @@ export function HistoryView({ state, session }: Props) {
   </>
 }
 
-export function CheckView({ state, session, show }: Props) {
-  const { speaking, microphones, selected, stereo, prefs } = state
-  const volumesOff = prefs.volumes.includes(0)
-  return <div className="sound-check">
-    <p className="intro">戴上两只耳机，听听左右是否分开。</p>
-    <div className="listen-check">
-      {sidelist.map(i => <button className={'listen tint-' + i} key={i} disabled={!stereo}
-        data-playing={speaking === i} onClick={() => session.replay(i)}>
-        {speaking === i ? <SoundBars level={1} live/> : <Volume2 size={27}/>}
-        <strong>{i === 0 ? '左耳 · 一声' : '右耳 · 两声'}</strong>
-        <span>{speaking === i ? '播放中' : '轻点重听'}</span>
-      </button>)}
-    </div>
-    <label className="mic-choose"><Mic size={18}/><span>{microphones.find(m => m.id === selected)?.name || '系统麦克风'}</span>
-      <SoundBars level={Math.max(0.04, state.input)}/>{microphones.length > 1 && <>
-        <ChevronDown size={16}/><select aria-label="选择麦克风" value={selected} onChange={e => session.changeMic(e.target.value)}>
-          {microphones.map(m => <option value={m.id} key={m.id}>{m.name}</option>)}
-        </select></>}
-    </label>
-    {!stereo && <p className="error-text">系统只提供单声道，请更换设备或收听方式。</p>}
-    {volumesOff && <button className="text-button" onClick={() => {
-      session.unmute(); session.changeMic(prefs.mic)
-    }}>声道已静音，恢复音量并重试</button>}
-    <button className="primary" onClick={() => session.cancel()}>试听完成</button>
-    <button className="text-button" onClick={() => show('route')}>两边都听到了，怎么办？</button>
-  </div>
-}
-
 export function PairView({ state }: Props) {
   const [copied, setCopied] = useState(false)
   const invite = state.invite
   if (!invite) return null
   return <div className="invite">
-      <p className="intro">请对方扫码，打开链接即开始同传。</p>
+      <p className="intro">两人各戴自己的耳机，请对方扫码加入。</p>
       <img src={invite.qr} alt="另一台手机的单次收听二维码"/>
       <p className="fine">仅限一人 · 3 分钟内有效</p>
       <button className="text-button" onClick={async () => {
@@ -277,11 +235,6 @@ export function ErrorView({ state, session }: Props) {
   const [heading, detail] = issueText[state.issue]
   return <Sheet title={heading} close={() => session.dismiss()} compact>
     <div className="error-view" role="alert"><AlertCircle className="warm" size={36}/><p>{detail}</p>
-      {state.issue === 'muted' ? <button className="primary" onClick={() => {
-        session.unmute(); void session.begin({ resume: state.stage === 'paused' })
-      }}>恢复音量并开始</button> : state.issue === 'mono' ? <>
-        <button className="primary" onClick={() => session.switchMode('pair')}>改用双机收听</button>
-        <button className="secondary" onClick={() => session.switchMode('text')}>改为仅看字幕</button>
-      </> : <button className="secondary" onClick={() => session.dismiss()}>知道了</button>}</div>
+      <button className="secondary" onClick={() => session.dismiss()}>知道了</button></div>
   </Sheet>
 }
