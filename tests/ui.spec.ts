@@ -43,11 +43,17 @@ async function synthetic(page: Page, kind = 'mic') {
         const dest = ctx.createMediaStreamDestination()
         const oscillator = ctx.createOscillator()
         const gain = ctx.createGain()
-        gain.gain.value = mode === 'direction' ? (this.side === 0 ? 0.03 : 0.12) : 0
+        gain.gain.value = mode === 'direction' || mode === 'echo' ? (this.side === 0 ? 0.03 : 0.12) : 0
         oscillator.connect(gain).connect(dest)
         oscillator.start()
         void ctx.resume()
         this.ontrack?.({ track:dest.stream.getAudioTracks()[0]! })
+        if (mode === 'echo') {
+          // The test decides what this microphone hears and each side translates.
+          Object.assign(window, { [this.side ? 'forThem' : 'forMe']: (type: string, delta: string) =>
+            this.emit({ type:`session.${type}_transcript.delta`, delta, start_ms:0, end_ms:60 }) })
+          return
+        }
         const words = this.side === 0 ? ['第一班火车','七点半发车。','你可以在车站买票。'] : ['What time',' is the first train',' to the airport?']
         setTimeout(() => this.emit({type:'session.input_transcript.delta',delta:'请问，机场首班车几点出发？',start_ms:0,end_ms:60}), 75)
         words.forEach((delta,i) => setTimeout(() => this.emit({
@@ -442,6 +448,47 @@ test('pocket setup pairs before language selection and sends only my audio and c
     await tap(guest, '我在耳机里听到了')
     await expect(menu(page, 'I speak')).toHaveValue('fr')
     await expect(button(page, 'Start')).toBeVisible()
+  } finally { await guest.close() }
+})
+
+test('the loudspeaker heard by its own microphone never reaches the headphones', async ({ page, browser }) => {
+  await synthetic(page, 'echo')
+  const url = await pocketInvite(page)
+  const guest = await browser.newPage({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true })
+  try {
+    await synthetic(guest, 'deny')
+    await guest.goto(url)
+    await tap(guest, '播放提示音')
+    await tap(guest, '我在耳机里听到了')
+    await tap(page, 'Start')
+    await expect(button(guest, '暂停')).toBeVisible()
+    await expect.poll(async () => (await stats(page)).peak).toBeGreaterThan(0.08)
+    const emit = (to: 'forMe' | 'forThem', type: 'input' | 'output', text: string) => page.evaluate(
+      ([to, type, text]) => Reflect.get(window, to!)(type, text), [to, type, text])
+    const mine = guest.getByRole('region', { name: '中文' })
+    const resetPeak = () => guest.evaluate(() => { Reflect.get(window, 'probe').peak = 0 })
+
+    await emit('forMe', 'input', '请问去机场的第一班火车是几点？')
+    await emit('forThem', 'output', 'What time is the first train to the airport?')
+    await emit('forMe', 'input', ' What time is the first train to the airport?')
+    await emit('forMe', 'output', '去机场的首班车几点？')
+    // Let queued sound drain, then require continued but silent playback.
+    await guest.waitForTimeout(600)
+    await resetPeak()
+    const { played } = await stats(guest)
+    await expect.poll(async () => (await stats(guest)).played).toBeGreaterThan(played + 10)
+    expect((await stats(guest)).peak).toBeLessThan(0.001)
+    await expect(mine).not.toContainText('首班车')
+
+    await emit('forMe', 'input', ' It leaves at half past seven, from platform two.')
+    await emit('forMe', 'output', '七点半从二号站台发车。')
+    await expect(mine).toContainText('七点半从二号站台发车。')
+    await expect.poll(async () => (await stats(guest)).peak).toBeGreaterThan(0.01)
+    await expect(mine).not.toContainText('首班车')
+    // Release the one-call lease before the next test.
+    const released = page.waitForResponse(r => r.url().endsWith('/api/rtc') && r.request().postData()!.includes('release'))
+    await tap(page, '结束')
+    await released
   } finally { await guest.close() }
 })
 

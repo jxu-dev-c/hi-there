@@ -1,15 +1,20 @@
-import { FRAME_SAMPLES, listenerSide, sidelist, validConfig } from '../shared/protocol'
+import { FRAME_SAMPLES, hostSide, listenerSide, sidelist, validConfig } from '../shared/protocol'
 import type { Config, DeviceRole, Problem, Side, Update } from '../shared/protocol'
+import { rms } from './audio'
 import type { AudioEngine } from './audio'
+import { EchoGuard } from './echo'
 import type { Access, Grant } from '../shared/relay'
 import { ListenerRelay } from './relay'
 
 type Hooks = {
   event: (event: Update) => void
-  play: (frame: ArrayBuffer) => void
+  play: (frame: ArrayBuffer) => boolean // Whether this device is audible.
   silence: () => void
 }
 type Peer = { pc: RTCPeerConnection, data: RTCDataChannel, mic: MediaStreamTrack, ready: boolean }
+
+const AUDIBLE = 0.055
+const quiet = new ArrayBuffer(FRAME_SAMPLES * 2)
 
 class ConnectionIssue extends Error {
   constructor(public code: Problem) { super(code) }
@@ -62,6 +67,7 @@ export class CloudLink {
   private leaseClosed: Promise<unknown> = Promise.resolve()
   private prepared = false
   private running = false
+  private echo?: EchoGuard
 
   constructor(private config: Config, private ticket: string | null, private hooks: Hooks) {}
   openRoom(role: DeviceRole = 'host') {
@@ -191,8 +197,12 @@ export class CloudLink {
       if (signal.aborted || this.config.mode === 'text' || track.kind !== 'audio') return
       engine.receive(track, frame => {
         if (!this.running || signal.aborted) return
-        if (side === listenerSide) this.relay?.send(frame)
-        else this.hooks.play(frame)
+        const voiced = rms(new Int16Array(frame)) > AUDIBLE
+        if (side === listenerSide) {
+          if (voiced) this.echo?.hold(performance.now())
+          // Keep the cadence: gaps would interrupt a locked phone's playback.
+          this.relay?.send(this.echo?.holding ? quiet : frame)
+        } else if (this.hooks.play(frame) && voiced) this.echo?.played(performance.now())
       })
     }
     const lost = () => { if (!signal.aborted) this.fail('offline') }
@@ -226,9 +236,12 @@ export class CloudLink {
       if (!this.running || typeof msg.delta !== 'string') return
       const line = { start: msg.start_ms, end: msg.end_ms, delta: msg.delta }
       if (msg.type === 'session.input_transcript.delta' && side === 0) {
+        this.echo?.hear(msg.delta, performance.now())
         this.hooks.event({ type: 'source', side: 'mic', ...line })
       }
       if (msg.type === 'session.output_transcript.delta') {
+        if (side === hostSide) this.echo?.caption(msg.delta, performance.now())
+        else if (this.echo?.hold(performance.now())) return
         this.silenceGuard()
         const event: Update = { type: 'caption', side, ...line }
         if (this.config.mode !== 'text' && side === listenerSide) this.peerEvent(event)
@@ -274,6 +287,7 @@ export class CloudLink {
     if (this.config.mode !== 'text' && !this.relay) return this.fail('missingPeer')
     this.config.pair = pair
     const { signal } = this.run = new AbortController()
+    this.echo = this.config.mode === 'pocket' ? new EchoGuard(pair) : undefined
     this.hooks.event({ type: 'connecting' })
     this.peerEvent({ type: 'connecting' })
     this.startTimeout = window.setTimeout(() => this.fail('slow'), 23_000)
