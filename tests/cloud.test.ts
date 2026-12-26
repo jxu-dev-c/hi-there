@@ -97,10 +97,49 @@ test('a single listener can answer a ticket without an owner cookie or model acc
   assert.equal(response.grant.room,grant.room)
   assert.equal(f.auth.verify(response.grant),true)
   assert.equal(f.auth.verify({...response.grant,role:'host'}),false)
-  assert.equal(f.auth.verify({...response.grant,expires:Date.now()-1}),false)
   assert.equal((await f.post('rtc',input,'__Host-hi-session='+response.grant.proof)).status,401)
   assert.equal((await join()).status,410)
   assert.equal((await f.post('rtc',input,'__Host-hi-session='+ticket)).status,401)
+  assert.equal((await f.post('room',{ action:'disconnect',grant })).status,204)
+  assert.equal((await join()).status,410)
   assert.equal(f.store.size,0)
   assert.equal(f.calls.length,0)
 })
+
+for (const mode of ['pair', 'pocket']) {
+  test(mode + ' grants the scanned role immediately and expires two minutes after End', async t => {
+    const f = await fixture()
+    const create = { action: 'create', config: { ...config, mode }, role: mode === 'pocket' ? 'guest' : 'host' }
+    assert.equal((await f.post('room', create)).status, 401)
+    const owner = await (await f.post('room', create, f.testOwner)).json()
+    const join = () => f.post('room', { action: 'join', ticket: owner.ticket })
+    const scanner = await (await join()).json()
+    const grant = mode === 'pocket' ? scanner.grant : owner.grant
+    assert.equal(grant.role, 'host')
+    const call = { ...input, config: create.config, id: grant.room, grant }
+    const caller = mode === 'pocket' ? '' : f.testOwner
+    const finish = async () => {
+      assert.equal((await f.post('rtc', { ...call, action:'release' }, caller)).status,204)
+      assert.equal((await f.post('room', { action:'finish', grant })).status,204)
+    }
+    assert.equal((await f.post('rtc', { ...call, config: { ...config, mode:'text' } })).status,401)
+    assert.equal((await f.post('rtc', call, caller)).status,200)
+    t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+    await finish()
+    t.mock.timers.tick(119_000)
+    assert.equal((await join()).status,200)
+    assert.equal((await f.post('rtc', call, caller)).status,200)
+    t.mock.timers.tick(121_000)
+    assert.equal((await f.post('rtc', { ...call, action:'heartbeat' }, caller)).status,204)
+    await finish()
+    t.mock.timers.tick(119_000)
+    assert.equal((await join()).status,200)
+    assert.equal((await f.post('rtc', call, caller, origin, true)).status,502)
+    t.mock.timers.tick(1000)
+    assert.equal((await join()).status,410)
+    assert.equal((await f.post('rtc', call, caller)).status,410)
+    assert.equal(f.calls.length,6)
+    const fresh = await (await f.post('room', create, f.testOwner)).json()
+    assert.notEqual(fresh.ticket, owner.ticket)
+  })
+}

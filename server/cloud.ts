@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { sidelist, validConfig } from '../shared/protocol.js'
 import type { Pair, Side } from '../shared/protocol.js'
 import { settings, problem } from './interpreter.js'
-import { permits } from './credentials.js'
+import { graceSeconds, permits, roomFor, saveRoom } from './credentials.js'
 import { login, type Google } from './google.js'
 
 export interface Ephemeral {
@@ -55,7 +55,6 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
   if (!account) return failure(503, 'auth')
   if (op === 'logout') return account.logout()
   if (op !== 'room' && op !== 'rtc') return failure(404, 'invalid')
-  if (op === 'rtc' && !owner) return failure(401, 'auth')
   if (!key) return failure(503, 'key')
   const auth = permits(secret)
   const max = 140_000
@@ -66,35 +65,54 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
   try { body = JSON.parse(text) } catch { return failure(400, 'invalid') }
   if (!body || typeof body !== 'object') return failure(400, 'invalid')
 
+  const { grant, action } = body
   if (op === 'room') {
-    if (body.action === 'create' && !owner) return failure(401, 'auth')
-    if (body.action === 'create' && validConfig(body.config) && body.config.mode === 'pair') {
+    if (action === 'create' && !owner) return failure(401, 'auth')
+    if (action === 'create' && validConfig(body.config) && body.config.mode !== 'text') {
       const ticket = randomUUID()
-      const room = randomUUID()
-      const pair = body.config.pair
-      await cache.set('invite:' + ticket, { room, pair }, { ttl: 180, name: 'earpiece invitation' })
-      return result(200, { ticket, pair, grant: auth.grant(room, 'host') })
+      const { pair, mode } = body.config
+      const reverse = mode === 'pocket' && body.role === 'guest'
+      await saveRoom(cache, ticket, { pair, mode, reverse, joined: false })
+      return result(200, { ticket, pair, mode, grant: auth.grant(ticket, reverse ? 'guest' : 'host') })
     }
-    if (body.action !== 'join' || !validId(body.ticket)) {
-      return failure(403,'pairing')
+    if (action === 'join' && validId(body.ticket)) {
+      const room = await roomFor(cache, body.ticket)
+      if (!room || (room.joined && !room.until)) return failure(410, 'pairing')
+      if (!room.joined) await saveRoom(cache, body.ticket, { ...room, joined: true })
+      return result(200, { pair: room.pair, mode: room.mode, grant: auth.grant(body.ticket, room.reverse ? 'host' : 'guest') })
     }
-    const invitation = 'invite:' + body.ticket
-    const invite = await cache.get(invitation) as { room: string, pair: Pair } | null
-    if (!invite) return failure(410, 'pairing')
-    await cache.delete(invitation)
-    return result(200, { pair: invite.pair, grant: auth.grant(invite.room, 'guest') })
+    if (!auth.verify(grant)) return failure(403, 'pairing')
+    if (action === 'disconnect') {
+      await cache.delete('room:' + grant.room)
+      return result(204)
+    }
+    if (action === 'finish') {
+      const room = await roomFor(cache, grant.room)
+      if (room?.joined && !room.until) {
+        await saveRoom(cache, grant.room, { ...room, until: Date.now() + graceSeconds * 1000 })
+      }
+      return result(204)
+    }
+    return failure(403, 'pairing')
   }
 
+  const paired = grant?.role === 'host' && grant.room === body.id && auth.verify(grant)
+  // A peer can disconnect before the microphone's release request arrives.
+  const lease = 'active-call'
+  const holder = body.id
+  if (action === 'release' && (paired || owner) && validId(holder)) {
+    if (await cache.get(lease) === holder) await cache.delete(lease)
+    return result(204)
+  }
+  const room = paired ? await roomFor(cache, holder) : undefined
+  if (paired && !room?.joined) return failure(410, 'pairing')
+  if (!owner && (!room?.reverse || room.mode !== 'pocket')) return failure(401, 'auth')
+  if (room && action === 'start' && body.config?.mode !== room.mode) return failure(401, 'auth')
+  if (room?.until && action === 'heartbeat') return failure(410, 'pairing')
   if (!validId(body.id)) return failure(400, 'invalid')
   // Short lease prevents accidental duplicate paid calls. Its TTL recovers if an
   // iPhone is killed before it can release the session. It is not an auth token.
-  const lease = 'active-call'
-  const holder = body.id
   const active = await cache.get(lease)
-  if (body.action === 'release') {
-    if (active === holder) await cache.delete(lease)
-    return result(204)
-  }
   if (active && active !== holder) return failure(409, 'busy')
   const renew = () => cache.set(lease, holder, { ttl: 42, name: 'call in progress' })
   if (body.action === 'heartbeat') {
@@ -110,6 +128,16 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
     const replies = await Promise.all(sidelist.map(i => negotiate(opts, body.config.pair, i, body.offers[i])))
     const error = replies.find(r => r.error)?.error
     if (error) { await cache.delete(lease); return failure(502, error) }
+    // Failed starts and rescanning a QR must not extend the grace period.
+    if (room?.until) {
+      const current = await roomFor(cache, holder)
+      if (!current || current.until !== room.until) {
+        await cache.delete(lease)
+        return failure(410, 'pairing')
+      }
+      const { until, ...activeRoom } = current
+      await saveRoom(cache, holder, { ...activeRoom, pair: body.config.pair })
+    }
     return result(200, { answers: replies.map(r => r.answer) })
   } catch {
     await cache.delete(lease)

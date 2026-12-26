@@ -1,13 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import {
-  AlertCircle, Check, ChevronDown, ChevronRight, Copy, Ear, History,
-  LogOut, Mic, MonitorSmartphone, ScanLine, Settings as Gear,
+  AlertCircle, Check, ChevronDown, ChevronRight, Copy, Ear, Headphones, History, Link2,
+  LoaderCircle, LogOut, Mic, MonitorSmartphone, QrCode, ScanLine, Settings as Gear,
   Trash2, Volume2, VolumeX, X, MessageSquareText, Sun, CheckCheck, Share,
 } from 'lucide-react'
-import { codes, languages, modes, sidelist } from '../shared/protocol'
+import { codes, hostSide, languages, modes, sidelist } from '../shared/protocol'
 import type { Language, Mode, Side } from '../shared/protocol'
-import { Hero, Mark, SoundBars } from './art'
+import { Hero, Mark } from './art'
 import { duration } from './conversation'
 import { issueText } from './messages'
 import type { Session } from './session'
@@ -18,6 +18,7 @@ export type Props = { session: Session, state: Snapshot, show: (view: View) => v
 
 const choices = {
   pair: { label: '双机收听', Icon: MonitorSmartphone, sides: ['我的手机', '对方手机'], help: '对方扫码，在自己的手机上听' },
+  pocket: { label: '口袋同传', Icon: Headphones, sides: ['我的耳机', '本机外放'], help: '我带两台设备，对方无需手机' },
   text: { label: '仅看字幕', Icon: MessageSquareText, sides: ['我方', '对方'], help: '面对面看译文，不播放声音' },
 } as const
 export const sideLabel = (mode: Mode, i: Side) => choices[mode].sides[i]
@@ -64,7 +65,7 @@ export function Login({ state, session }: Props) {
       <Hero mode="pair" pair={state.prefs.pair}/>
       <section className="setup sign-in">
         <h2>双人实时同传</h2>
-        <p>主手机登录后发起同传。另一台手机直接扫描主手机上的收听码即可加入。</p>
+        <p>一台手机登录，另一台扫码加入。</p>
         {checking ? <p role="status">正在检查登录状态…</p> : !status ?
           <button className="secondary" onClick={() => void session.status()}>连接失败，点此重试</button>
           : !status.login ? <p role="alert">尚未配置 Google 登录，请检查服务端设置。</p>
@@ -78,13 +79,65 @@ export function Login({ state, session }: Props) {
                 <path fill="#EA4335" d="M9 3.583c1.321 0 2.508.454 3.44 1.346l2.582-2.582C13.464.895 11.426 0 9 0A9 9 0 0 0 .957 4.962l3.007 2.332C4.672 5.167 6.656 3.583 9 3.583Z"/>
               </svg>使用 Google 登录
             </a>
+            <JoinFromLink/>
           </>}
       </section>
     </div>
   </main>
 }
 
-export function Home({ state, session, show }: Props) {
+function PocketSetup(props: Props) {
+  const { state, session } = props
+  const scan = ['roles', 'invite', 'pairing'].includes(state.stage)
+  const { role } = state
+  const paired = state.stage === 'paired' || state.stage === 'waiting'
+  return <div className="home-body pocket-setup" aria-live="polite">
+    {scan ? <div className="scan-step">
+      <div className="step-copy">
+        <span>口袋同传 · 1 / 2</span>
+        <h2>这台设备用来做什么？</h2>
+        <div role="group" className="device-roles" aria-label="本机角色">
+          <button className="tint-0" aria-label="口袋机" aria-pressed={role === 'guest'} onClick={() => session.pairPocket('guest')}>
+            <Headphones/><strong>口袋机</strong><small>连蓝牙耳机听</small>
+          </button>
+          <button className="tint-1" aria-label="收音机" aria-pressed={role === 'host'} onClick={() => session.pairPocket('host')}>
+            <Mic/><strong>收音机</strong><small>收音并外放</small>
+          </button>
+        </div>
+      </div>
+      {role ? <>
+        <p className="scan-hint">用另一台设备扫码，作为{role === 'host' ? '口袋机' : '收音机'}</p>
+        {state.invite ? <PairView {...props}/> : <div className="loading" role="status">
+          <LoaderCircle className="spinner" size={29}/>正在生成配对码…
+        </div>}
+      </> : <div className="qr-prompt"><QrCode size={44}/>选好角色后，配对码会自动出现</div>}
+    </div> : <>
+      <Hero mode="pocket" pair={state.prefs.pair}/>
+      <div className="step-copy">
+        {paired ? <>
+          <span>口袋同传 · 2 / 2</span>
+          {state.stage === 'waiting' ? <><h2>已配对，等待口袋机</h2>
+            <p>在口袋机上打开同一站点，连接会自动恢复。</p></> :
+            <><h2>在口袋机上试音</h2>
+              <p>两台设备已配对。请按口袋机上的提示试音。<br/>试音完成后，这里会自动显示语言选项。</p></>}
+        </> : <>
+          <span>口袋同传</span>
+          <h2>你需要两台设备</h2>
+          <p>收音机放在两人中间，收音并外放给对方。<br/>口袋机连接蓝牙耳机，播放给你的译文。</p>
+        </>}
+      </div>
+    </>}
+    <div className="step-actions">
+      {scan || paired ? <button className="text-button" onClick={() => session.end()}>取消配对</button> : <>
+        <button className="primary" onClick={() => session.chooseDevice()}>我有两台设备<ChevronRight size={20}/></button>
+        <button className="text-button" onClick={() => session.configure({ mode: 'text' })}>只有一台，改用字幕</button>
+      </>}
+    </div>
+  </div>
+}
+
+export function Home(props: Props) {
+  const { state, session, show } = props
   const { mode, pair } = state.prefs
   const choose = (side: Side, code: Language) => {
     const other = side === 0 ? 1 : 0
@@ -99,12 +152,15 @@ export function Home({ state, session, show }: Props) {
       <h1><Brand/><span className="sr">双人实时同声传译</span></h1>
       <IconButton label="设置" onClick={() => show('settings')}><Gear size={24}/></IconButton>
     </header>
+    {mode === 'pocket' && ['idle', 'waiting', 'roles', 'pairing', 'invite', 'paired'].includes(state.stage) ? <PocketSetup {...props}/> :
     <div className="home-body">
       <Hero mode={mode} pair={pair}/>
       <div className="setup">
+        {state.quick ? <p className="paired-note" role="status">已结束 · 2 分钟内可直接再开始</p>
+          : mode === 'pocket' && <p className="paired-note" role="status"><Check size={17}/>耳机已就绪 · 本机外放给对方</p>}
         <div className="selectors">
           {sidelist.map(i => {
-            const label = i === 0 ? 'I speak' : 'They speak'
+            const label = i === 0 ? 'I speak' : mode === 'pocket' ? 'You speak' : 'They speak'
             const lang = languages[pair[i]]
             return <label key={i} className={'language tint-' + i}>
               <span lang="en">{label}</span>
@@ -124,7 +180,7 @@ export function Home({ state, session, show }: Props) {
           {mode === 'pair' ? <ScanLine size={26}/> : <Mic size={26}/>}Start
         </button>
       </div>
-    </div>
+    </div>}
   </main>
 }
 
@@ -133,11 +189,39 @@ function Toggle({ on, label, icon, change }: { on: boolean, label: string, icon:
     {icon}{label}<span aria-hidden="true" className="toggle push"><span/></span>
   </button>
 }
+function JoinFromLink() {
+  const [invalid, setInvalid] = useState(false)
+  return <details className="join-link">
+    <summary><Link2 size={18}/>用配对链接加入</summary>
+    <form onSubmit={event => {
+      event.preventDefault()
+      const value = String(new FormData(event.currentTarget).get('link'))
+      try {
+        const url = new URL(value)
+        const params = new URLSearchParams(url.hash.slice(1))
+        const ticket = params.get('listen')
+        if (url.origin === location.origin && ticket && /^[a-f0-9-]{36}$/.test(ticket)) {
+          params.delete('activate')
+          history.replaceState(null, '', '/#' + params)
+          location.reload()
+          return
+        }
+      } catch { /* Show the same hint for malformed and unrelated links. */ }
+      setInvalid(true)
+    }}>
+      <input name="link" aria-label="配对链接" placeholder="粘贴另一台设备的链接" autoComplete="off" required/>
+      <button className="text-button">加入</button>
+    </form>
+    {invalid && <p className="fine" role="alert">请粘贴来自本站的临时配对链接。</p>}
+  </details>
+}
+
 export function Settings({ session, state, show }: Props) {
   const { volume, mode, pair, awake } = state.prefs
+  const local = hostSide(mode)
   const [before, setBefore] = useState(0.85)
   return <>
-    {state.stage === 'idle' && <>
+    {['idle', 'waiting', 'roles', 'pairing', 'invite', 'paired', 'armed'].includes(state.stage) && <>
       <h3>收听方式</h3>
       <div className="rows modes" role="group" aria-label="收听方式">
         {modes.map(key => {
@@ -149,12 +233,15 @@ export function Settings({ session, state, show }: Props) {
           </button>
         })}
       </div>
+      {state.quick && mode === 'pair' && <button className="text-button danger" onClick={() => { session.end(); show(null) }}>解除配对</button>}
+      {state.stage === 'idle' ? <JoinFromLink/> : state.stage !== 'roles' &&
+        <button className="text-button danger" onClick={() => { session.end(); show(null) }}>{['paired', 'armed', 'waiting'].includes(state.stage) ? '断开口袋机' : '取消配对'}</button>}
     </>}
-    {mode === 'pair' && <>
+    {mode !== 'text' && <>
       <h3>译音音量</h3>
       <div className="rows volume-rows">
-        <div className="row tint-0">
-          <span className="volume-label">本机 · {languages[pair[0]].name}</span>
+        <div className={'row tint-' + local}>
+          <span className="volume-label">本机 · {languages[pair[local]].name}</span>
           <input type="range" min="0" max="100" aria-label="本机音量" value={Math.round(volume * 100)}
             onChange={e => session.configure({ volume: Number(e.target.value) / 100 })}/>
           <IconButton label={volume ? '静音' : '取消静音'} onClick={() => {
@@ -166,7 +253,7 @@ export function Settings({ session, state, show }: Props) {
     </>}
     <h3>对话</h3>
     <div className="rows">
-      {state.stage === 'idle' && <button className="row" onClick={() => show('history')}><History size={20}/>对话记录<ChevronRight size={18} className="push"/></button>}
+      {['idle','armed'].includes(state.stage) && <button className="row" onClick={() => show('history')}><History size={20}/>对话记录<ChevronRight size={18} className="push"/></button>}
       <Toggle label="同传时保持屏幕常亮" icon={<Sun size={20}/>} on={awake} change={() => session.configure({ awake: !awake })}/>
       {!state.guest && <button className="row" onClick={() => show('help')}><Ear size={20}/>使用指南<ChevronRight size={18} className="push muted"/></button>}
     </div>
@@ -188,11 +275,16 @@ export function Help({ mode }: { mode: Mode }) {
       <h3>2　对方扫码加入</h3><p>选择各自的语言，点 Start。对方用相机扫码打开链接，自动进入同传。若系统阻止声音播放，轻点一次即可收听。</p>
       <h3>3　使用主手机收音</h3><p>主手机放在两人中间。翻译分别发送到各自的手机，另一台手机不采集声音。</p>
     </>}
+    {mode === 'pocket' && <>
+      <h3>1　选择本机角色</h3><p>选口袋机或收音机，另一台设备扫码后自动担任另一角色。可用相机扫码，或在已安装的应用内打开「设置 → 用配对链接加入」。</p>
+      <h3>2　在口袋机上试音</h3><p>连接耳机，确认提示音只从耳机传出。系统可能在蓝牙断开后改为外放，摘下耳机前请先暂停。</p>
+      <h3>3　在收音机上选择语言</h3><p>I speak 是你在耳机里听的语言，You speak 是本机外放给对方的语言。点 Start，把收音机放在两人中间。结束后 2 分钟内可直接再次开始，之后请重新扫码。</p>
+    </>}
     {mode === 'text' && <>
       <h3>1　两人面对面坐好</h3><p>把手机放在桌面中央，手机底部朝向自己。为两人分别选择能看懂的语言。</p>
       <h3>2　看向自己的半屏</h3><p>对方的字幕默认倒转。需要并排查看时，点击翻转按钮。此模式只显示字幕，不播放声音。</p>
     </>}
-    <h3>保持页面在前台</h3><p>直接说话即可，无需按住按钮。一次只说一种语言，尽量避免两个人同时说话。锁屏或离开页面会暂停同传。</p>
+    <h3>保持{mode === 'pocket' ? '收音机' : '主机'}在前台</h3><p>直接说话即可，无需按住按钮。一次只说一种语言，尽量避免两个人同时说话。锁屏或离开页面会暂停同传。</p>
   </div>
 }
 
@@ -245,18 +337,19 @@ export function HistoryView({ state, session }: Props) {
 
 export function PairView({ state }: Props) {
   const [copied, setCopied] = useState(false)
+  const linkLabel = state.prefs.mode === 'pocket' ? '配对链接' : '收听链接'
   const invite = state.invite
   if (!invite) return null
   return <div className="invite">
-      <p className="intro">两人各戴自己的耳机，请对方扫码加入。</p>
-      <img src={invite.qr} alt="另一台手机的单次收听二维码"/>
-      <p className="fine">仅限一人 · 3 分钟内有效</p>
+      {state.prefs.mode === 'pair' && <p className="intro">两人各戴自己的耳机，请对方扫码加入。</p>}
+      <img src={invite.qr} alt={state.prefs.mode === 'pocket' ? '另一台设备的配对二维码' : '另一台手机的收听二维码'}/>
+      <p className="fine">{state.quick ? '结束后 2 分钟内可重新扫码' : '请在 3 分钟内扫码'}</p>
       <button className="text-button" onClick={async () => {
         try {
           if (navigator.share) await navigator.share({ title: 'Hi There', url: invite.url })
           else { await navigator.clipboard.writeText(invite.url); setCopied(true) }
         } catch { /* Native share was cancelled. */ }
-      }}><Share size={17}/>{copied ? '已复制' : typeof navigator.share === "function" ? '分享收听链接' : '复制收听链接'}</button>
+      }}><Share size={17}/>{copied ? '已复制' : (typeof navigator.share === 'function' ? '分享' : '复制') + linkLabel}</button>
   </div>
 }
 

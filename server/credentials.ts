@@ -1,22 +1,32 @@
-import { createHmac, timingSafeEqual } from 'node:crypto'
+import { createHmac } from 'node:crypto'
 import type { Grant } from '../shared/relay.js'
+import type { Config } from '../shared/protocol.js'
+import type { Ephemeral } from './cloud.js'
 
-// A relay grant can survive socket rotation, but never opens another room or a paid call.
+export type Room = Config & { reverse: boolean, joined: boolean, until?: number }
+export const graceSeconds = 120
+
+// The same room controls QR entry, reconnects and the paired microphone.
+export async function roomFor(cache: Ephemeral, id: string) {
+  const room = await cache.get('room:' + id) as Room | undefined
+  if (room && (!room.until || Date.now() < room.until)) return room
+}
+export function saveRoom(cache: Ephemeral, id: string, room: Room) {
+  // Active rooms refresh on WebSocket rotation. A finished room never renews on a reconnect.
+  const ttl = room.until ? graceSeconds : room.joined ? 600 : 180
+  return cache.set('room:' + id, room, { ttl, name: 'paired devices' })
+}
+
 export function permits(secret: string) {
-  const sign = (role: Grant['role'], room: string, expires: number) =>
-    createHmac('sha256', secret).update('relay:' + role + ':' + room + ':' + expires).digest('base64url')
+  const sign = (room: string, role: Grant['role']) =>
+    createHmac('sha256', secret).update('relay:' + role + ':' + room).digest('base64url')
   return {
     grant(room: string, role: Grant['role']): Grant {
-      const expires = Date.now() + 12 * 3600_000
-      return { room, role, expires, proof: sign(role, room, expires) }
+      return { room, role, proof: sign(room, role) }
     },
     verify(g: Grant) {
-      if (!g || (g.role !== 'host' && g.role !== 'guest') || typeof g.room !== 'string' ||
-          g.room.length !== 36 || !Number.isSafeInteger(g.expires) || g.expires <= Date.now() ||
-          typeof g.proof !== 'string') return false
-      const proof = Buffer.from(g.proof)
-      const expected = Buffer.from(sign(g.role, g.room, g.expires))
-      return proof.length === expected.length && timingSafeEqual(proof, expected)
+      return !!g && (g.role === 'host' || g.role === 'guest') && typeof g.room === 'string' &&
+        g.room.length === 36 && g.proof === sign(g.room, g.role)
     },
   }
 }

@@ -15,6 +15,7 @@ export function rms(samples: Int16Array) {
 export class OutputBus {
   private gain: GainNode
   private next = 0
+  private readonly silence = new Int16Array(FRAME_SAMPLES)
   private sources = new Set<AudioBufferSourceNode>()
 
   constructor(private context: BaseAudioContext, volume: number) {
@@ -25,6 +26,12 @@ export class OutputBus {
 
   volume(value: number) {
     this.gain.gain.setTargetAtTime(value, this.context.currentTime, 0.012)
+  }
+
+  standby() {
+    // Drop bunched idle frames after a network stall, so the first real
+    // translation never waits behind a backlog of silence.
+    if (this.next - this.context.currentTime < 0.14) this.play(this.silence)
   }
 
   play(pcm: Int16Array) {
@@ -42,6 +49,7 @@ export class OutputBus {
     this.sources.add(source)
     source.onended = () => { source.disconnect(); this.sources.delete(source) }
     source.start(when)
+    return source
   }
 
   clear() {
@@ -68,6 +76,8 @@ export class AudioEngine {
   private closed = false
   private guarding = false
   private mutedTimer?: number
+  private restoreSession?: () => void
+  private routeChanged = () => this.interrupted('interrupted')
   bus?: OutputBus
   constructor(private hooks: AudioHooks) {}
 
@@ -75,14 +85,34 @@ export class AudioEngine {
   async open(mode: Mode, volume: number, guest: boolean) {
     if (!window.isSecureContext) throw new AudioIssue('insecure')
     if (!window.AudioContext) throw new AudioIssue('audio')
+    const pocket = guest && mode === 'pocket'
+    if (pocket) {
+      const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+      if (session) {
+        const previous = session.type
+        session.type = 'playback'
+        this.restoreSession = () => { session.type = previous }
+      }
+    }
     const context = this.ctx = new AudioContext({ latencyHint: 'interactive' })
-    if (mode === 'pair') this.bus = new OutputBus(context, volume)
+    if (mode !== 'text') this.bus = new OutputBus(context, volume)
     const resume = context.resume()
     // Start a real node in the user gesture to unlock Web Audio on iOS.
     const unlock = context.createBufferSource()
     unlock.buffer = context.createBuffer(1, 1, context.sampleRate)
     unlock.connect(context.destination)
     unlock.start()
+    if (pocket) {
+      await resume
+      if (this.closed) return
+      if (!this.canPlay) throw new AudioIssue('audio')
+      // Never resume private playback automatically after a route change.
+      this.guarding = true
+      navigator.mediaDevices?.addEventListener('devicechange', this.routeChanged)
+      context.addEventListener('sinkchange', this.routeChanged)
+      context.onstatechange = () => { if (!this.canPlay) this.routeChanged() }
+      return
+    }
     // Joining is independent of autoplay. A suspended context must never
     // block captions or make a listener authorize a microphone.
     if (guest) {
@@ -112,6 +142,17 @@ export class AudioEngine {
     context.onstatechange = () => {
       if (context.state !== 'running') this.interrupted('interrupted')
     }
+  }
+
+  testTone() {
+    const samples = new Int16Array(RATE / 2)
+    for (let i = 0; i < samples.length; i++) {
+      const t = i / RATE
+      samples[i] = 4200 * Math.sin(2 * Math.PI * 660 * t) * Math.sin(2 * Math.PI * t) ** 2
+    }
+    this.bus?.clear()
+    const tone = this.bus!.play(samples)
+    return new Promise<void>(resolve => tone.addEventListener('ended', () => resolve(), { once: true }))
   }
 
   get canPlay() { return this.ctx?.state === 'running' }
@@ -200,6 +241,8 @@ export class AudioEngine {
   close() {
     this.closed = true
     this.guarding = false
+    this.ctx?.removeEventListener('sinkchange', this.routeChanged)
+    navigator.mediaDevices?.removeEventListener('devicechange', this.routeChanged)
     clearTimeout(this.mutedTimer)
     for (const capture of this.captures) {
       capture.port.close()
@@ -209,5 +252,6 @@ export class AudioEngine {
     this.stream?.getTracks().forEach(track => track.stop())
     this.bus?.clear()
     void this.ctx?.close().catch(() => {})
+    this.restoreSession?.()
   }
 }
