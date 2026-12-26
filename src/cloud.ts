@@ -1,4 +1,4 @@
-import { FRAME_SAMPLES, sidelist } from '../shared/protocol'
+import { FRAME_SAMPLES, listenerSide, sidelist, validConfig } from '../shared/protocol'
 import type { Config, Problem, Side, Update } from '../shared/protocol'
 import type { AudioEngine } from './audio'
 import type { Access } from '../shared/relay'
@@ -61,8 +61,7 @@ export class CloudLink {
   private running = false
 
   constructor(private config: Config, private ticket: string | null, private hooks: Hooks) {}
-  open(engine: AudioEngine) {
-    if (this.config.mode !== 'pair') return this.start(engine)
+  openRoom() {
     this.pairingTimeout = window.setTimeout(() => this.fail('pairing'), this.ticket ? 26_000 : 183_000)
     void this.pair().catch(e => this.fail(e instanceof ConnectionIssue ? e.code : 'missingPeer'))
   }
@@ -87,16 +86,27 @@ export class CloudLink {
       this.hooks.event(event)
       return
     }
-    if (!this.ticket) return
-    if (event.type === 'ready') this.running = true
-    if (['ready', 'connecting'].includes(event.type)
-      || (event.type === 'caption' && event.side === 1 && typeof event.delta === 'string')) this.hooks.event(event)
+    const { mode } = this.config
+    if (!this.ticket) {
+      if (mode === 'pocket' && event.type === 'headphones') this.hooks.event(event)
+      return
+    }
+    if (event.type === 'ready') {
+      // A pocket invitation is issued before the final language selection.
+      const pair = mode === 'pocket' ? event.pair : this.config.pair
+      if (!validConfig({ mode, pair })) return this.fail('invalid')
+      this.running = true
+      this.hooks.event({ type: 'ready', pair })
+    } else if (event.type === 'connecting'
+      || (event.type === 'caption' && event.side === listenerSide(mode) && typeof event.delta === 'string')) this.hooks.event(event)
   }
 
   private async pair() {
     const body = this.ticket ? { action: 'join', ticket: this.ticket } : { action: 'create', config: this.config }
-    const { grant, pair, ticket } = await request('room', body, this.join.signal) as Access
+    const { grant, pair, ticket, mode } = await request('room', body, this.join.signal) as Access
     if (this.gone) return
+    if (mode !== this.config.mode) return this.fail('pairing')
+    this.config.pair = pair
     this.relay = new ListenerRelay(grant, {
       paired: () => {
         clearTimeout(this.pairingTimeout)
@@ -109,7 +119,8 @@ export class CloudLink {
       },
     })
     if (this.ticket) return
-    const url = location.origin + '/#listen=' + ticket + '&lang=' + pair[1]
+    const url = location.origin + '/#listen=' + ticket + '&lang=' + pair[listenerSide(mode)]
+      + (mode === 'pocket' ? '&mode=pocket' : '')
     const { default: QRCode } = await import('qrcode')
     const qr = await QRCode.toDataURL(url, { width: 480, margin: 3 })
     if (!this.gone) this.hooks.event({ type: 'invite', url, qr })
@@ -131,7 +142,7 @@ export class CloudLink {
       if (signal.aborted || this.config.mode === 'text' || track.kind !== 'audio') return
       engine.receive(track, frame => {
         if (!this.running || signal.aborted) return
-        if (side === 1) this.relay?.send(frame)
+        if (side === listenerSide(this.config.mode)) this.relay?.send(frame)
         else this.hooks.play(frame)
       })
     }
@@ -158,8 +169,9 @@ export class CloudLink {
         this.running = true
         for (const stream of this.streams) stream.mic.enabled = true
         this.silenceGuard()
-        this.peerEvent({ type: 'ready' })
-        this.hooks.event({ type: 'ready' })
+        const ready = { type: 'ready', pair: this.config.pair } as const
+        this.peerEvent(ready)
+        this.hooks.event(ready)
         return
       }
       if (!this.running || typeof msg.delta !== 'string') return
@@ -170,16 +182,19 @@ export class CloudLink {
       if (msg.type === 'session.output_transcript.delta') {
         this.silenceGuard()
         const event: Update = { type: 'caption', side, ...line }
-        if (this.config.mode === 'pair' && side === 1) this.peerEvent(event)
+        if (this.config.mode !== 'text' && side === listenerSide(this.config.mode)) this.peerEvent(event)
         else this.hooks.event(event)
       }
     }
     return pc
   }
 
-  async start(engine: AudioEngine) {
+  confirmHeadphones() { this.peerEvent({ type: 'headphones' }) }
+
+  async start(engine: AudioEngine, pair: Config['pair']) {
     if (this.gone || this.ticket || this.run) return
-    if (this.config.mode === 'pair' && !this.relay) return this.fail('missingPeer')
+    if (this.config.mode !== 'text' && !this.relay) return this.fail('missingPeer')
+    this.config.pair = pair
     const { signal } = this.run = new AbortController()
     this.hooks.event({ type: 'connecting' })
     this.peerEvent({ type: 'connecting' })

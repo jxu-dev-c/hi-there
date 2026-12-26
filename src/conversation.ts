@@ -14,7 +14,7 @@ export function readPreferences(): Preferences {
     const stored = localStorage.getItem(key)
     if (!stored) return defaults
     const p = JSON.parse(stored)
-    const config = { pair: p.pair, mode: p.mode === 'text' ? 'text' : 'pair' }
+    const config = { pair: p.pair, mode: p.mode === 'text' || p.mode === 'pocket' ? p.mode : 'pair' }
     if (!validConfig(config)) return defaults
     const volume = p.volume ?? (p.mode === 'pair' ? p.volumes?.[0] : undefined)
     const prefs = {

@@ -1,8 +1,8 @@
-import type { Pair } from './protocol.js'
+import type { Mode, Pair } from './protocol.js'
 
 export interface Grant {
   room: string
   role: 'host' | 'guest'
   proof: string
 }
-export type Access = { grant: Grant, pair: Pair, ticket?: string }
+export type Access = { grant: Grant, mode: Mode, pair: Pair, ticket?: string }

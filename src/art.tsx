@@ -1,4 +1,5 @@
 import { memo } from 'react'
+import { Headphones, Volume2 } from 'lucide-react'
 import type { Mode, Pair, Side } from '../shared/protocol'
 
 export function Mark() {
@@ -39,9 +40,9 @@ const Waves = memo(function Waves() {
   </svg>
 })
 
-function Phone({ side }: { side: Side }) {
+function Phone({ side, pocket }: { side: Side, pocket: boolean }) {
   return <div className={'phone-mini tint-' + side}>
-    <span className="island"/><div className="phone-wave"><SoundBars level={0.67} /></div>
+    <span className="island"/><div className="phone-wave">{pocket ? side === 0 ? <Headphones/> : <Volume2/> : <SoundBars level={0.67} />}</div>
     <i/><i/><i/>
   </div>
 }
@@ -53,7 +54,7 @@ export function Hero({ mode, pair }: { mode: Mode, pair: Pair }) {
     <div className="halo blue-halo"/><div className="halo orange-halo"/>
     <Waves/>
     <div className="objects" key={mode}>
-      {mode === 'pair' && <><Phone side={0}/><Phone side={1}/></>}
+      {mode !== 'text' && <><Phone side={0} pocket={mode === 'pocket'}/><Phone side={1} pocket={mode === 'pocket'}/></>}
       {mode === 'text' && <>{pair.map((code, i) =>
         <div key={i} className={'speech-art tint-' + i}><span>{greetings[code]}</span></div>)}</>}
     </div>

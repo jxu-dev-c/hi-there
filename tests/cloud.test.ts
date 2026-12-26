@@ -97,3 +97,18 @@ test('a single listener can answer a ticket without an owner cookie or model acc
   assert.equal(f.store.size,0)
   assert.equal(f.calls.length,0)
 })
+
+test('a pocket ticket preserves the mode without granting microphone or paid session access', async () => {
+  const f = fixture()
+  const create = { action: 'create', config: { ...config, mode: 'pocket' } }
+  assert.equal((await f.post('room', create)).status, 403)
+  const { ticket, mode } = await (await f.post('room', create, f.testOwner)).json()
+  assert.equal(mode, 'pocket')
+  const join = () => f.post('room', { action: 'join', ticket })
+  const guest = await (await join()).json()
+  assert.equal(guest.mode, 'pocket')
+  assert.equal(guest.grant.role, 'guest')
+  assert.equal((await join()).status, 410)
+  assert.equal((await f.post('rtc', { ...input, config: create.config })).status, 401)
+  assert.equal(f.calls.length, 0)
+})

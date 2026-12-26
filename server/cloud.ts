@@ -63,21 +63,21 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
   if (!body || typeof body !== 'object') return failure(400, 'invalid')
 
   if (op === 'room') {
-    if (body.action === 'create' && owner && validConfig(body.config) && body.config.mode === 'pair') {
+    if (body.action === 'create' && owner && validConfig(body.config) && body.config.mode !== 'text') {
       const ticket = randomUUID()
       const room = randomUUID()
-      const pair = body.config.pair
-      await cache.set('invite:' + ticket, { room, pair }, { ttl: 180, name: 'earpiece invitation' })
-      return result(200, { ticket, pair, grant: auth.grant(room, 'host') })
+      const { pair, mode } = body.config
+      await cache.set('invite:' + ticket, { room, pair, mode }, { ttl: 180, name: 'earpiece invitation' })
+      return result(200, { ticket, pair, mode, grant: auth.grant(room, 'host') })
     }
     if (body.action !== 'join' || !validId(body.ticket)) {
       return failure(403,'pairing')
     }
     const invitation = 'invite:' + body.ticket
-    const invite = await cache.get(invitation) as { room: string, pair: Pair } | null
+    const invite = await cache.get(invitation) as { room: string, pair: Pair, mode?: 'pair' | 'pocket' } | null
     if (!invite) return failure(410, 'pairing')
     await cache.delete(invitation)
-    return result(200, { pair: invite.pair, grant: auth.grant(invite.room, 'guest') })
+    return result(200, { mode: invite.mode ?? 'pair', pair: invite.pair, grant: auth.grant(invite.room, 'guest') })
   }
 
   if (op !== 'rtc') return failure(404,'invalid')
