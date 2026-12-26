@@ -670,3 +670,64 @@ test('pocket standby stays paired before Start with a hidden listener and no bro
     await expect(page.getByText(/2 分钟内/)).toHaveCount(0)
   } finally { await pocket.close() }
 })
+
+test('immersive listening is off by default, stays on the pocket device and covers only live audio', async ({ page, browser }) => {
+  await synthetic(page, 'direction')
+  const url = await pocketInvite(page)
+  const pocket = await browser.newPage({ viewport: { width: 375, height: 667 }, isMobile: true, hasTouch: true })
+  try {
+    await synthetic(pocket, 'deny')
+    // Count the looped masking noise that has started and not been told to stop.
+    await pocket.addInitScript(() => {
+      const playing = new Set<AudioBufferSourceNode>()
+      Object.defineProperty(window, 'masking', { get: () => playing.size })
+      const { start, stop } = AudioBufferSourceNode.prototype
+      AudioBufferSourceNode.prototype.start = function (...args) { if (this.loop) playing.add(this); start.apply(this, args) }
+      AudioBufferSourceNode.prototype.stop = function (...args) { playing.delete(this); stop.apply(this, args) }
+    })
+    const masking = () => pocket.evaluate(() => Reflect.get(window, 'masking') as number)
+    const toggle = pocket.getByRole('switch', { name: '沉浸收听' })
+    const slider = pocket.getByRole('slider', { name: '掩蔽声音量' })
+    await pocket.goto(url)
+    await tap(pocket, '播放提示音')
+    await tap(pocket, '我在耳机里听到了')
+    await tap(pocket, '沉浸收听 · 未开启')
+    await expect(toggle).toHaveAttribute('aria-checked', 'false')
+    await expect(slider).toHaveCount(0)
+    expect(await masking()).toBe(0)
+    await toggle.click()
+    await slider.fill('70')
+    expect(await masking()).toBe(1) // Preview while adjusting.
+    await capture(pocket, 'immersion')
+    await tap(pocket, '关闭')
+    expect(await masking()).toBe(0)
+
+    await tap(page, 'Start')
+    await expect(pocket.getByText(/第一班火车/)).toBeVisible()
+    expect(await masking()).toBe(1)
+    await capture(pocket, 'immersion-live')
+    await tap(pocket, '沉浸收听')
+    await toggle.click()
+    expect(await masking()).toBe(0)
+    await toggle.click()
+    await tap(pocket, '关闭')
+    expect(await masking()).toBe(1)
+    await tap(page, '暂停')
+    await expect(pocket.getByText('请在收音机上继续同传')).toBeVisible()
+    expect(await masking()).toBe(0)
+    await tap(page, '继续同传')
+    await expect(button(pocket, '暂停')).toBeVisible()
+    expect(await masking()).toBe(1)
+    await tap(page, '结束')
+    await expect(button(pocket, '沉浸收听 · 已开启')).toBeVisible()
+    expect(await masking()).toBe(0)
+
+    await pocket.reload()
+    await tap(pocket, '播放提示音')
+    await tap(pocket, '我在耳机里听到了')
+    await tap(pocket, '沉浸收听 · 已开启')
+    await expect(slider).toHaveValue('70')
+    expect(await stats(pocket)).toMatchObject({ opened: 0, frames: 0 })
+    expect(await page.evaluate(() => localStorage.getItem('hi-there:immersion'))).toBeNull()
+  } finally { await pocket.close() }
+})

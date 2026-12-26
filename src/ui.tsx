@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from 'react'
 import {
   AlertCircle, Check, ChevronDown, ChevronRight, Copy, Ear, Headphones, History, Link2,
   LoaderCircle, LogOut, Mic, QrCode, Settings as Gear,
-  Trash2, Volume2, VolumeX, X, MessageSquareText, Sun, CheckCheck, Share,
+  Trash2, Volume2, VolumeX, X, MessageSquareText, Sun, CheckCheck, Share, Waves,
 } from 'lucide-react'
 import { codes, hostSide, languages, modes, sidelist } from '../shared/protocol'
 import type { Language, Mode, Side } from '../shared/protocol'
@@ -13,7 +13,7 @@ import { issueText } from './messages'
 import { pocketTicket, type Session } from './session'
 
 export type Snapshot = ReturnType<Session['get']>
-export type View = 'settings' | 'history' | 'help' | null
+export type View = 'settings' | 'history' | 'help' | 'immersion' | null
 export type Props = { session: Session, state: Snapshot, show: (view: View) => void }
 
 const choices = {
@@ -184,6 +184,25 @@ function Toggle({ on, label, icon, change }: { on: boolean, label: string, icon:
   return <button onClick={change} className="row" role="switch" aria-checked={on}>
     {icon}{label}<span aria-hidden="true" className="toggle push"><span/></span>
   </button>
+}
+export function ImmersionSettings({ session, state }: Pick<Props, 'session' | 'state'>) {
+  const { on, mask } = state.immersion
+  useEffect(() => {
+    session.previewImmersion(true)
+    return () => session.previewImmersion(false)
+  }, [session])
+  return <>
+    <div className="rows volume-rows">
+      <Toggle label="沉浸收听" icon={<Waves size={20}/>} on={on} change={() => session.immerse({ on: !on })}/>
+      {on && <div className="row tint-0">
+        <span className="volume-label">掩蔽声</span>
+        <input type="range" min="0" max="100" aria-label="掩蔽声音量" value={Math.round(mask * 100)}
+          onChange={e => session.immerse({ mask: Number(e.target.value) / 100 })}/>
+      </div>}
+    </div>
+    <p className="fine">译音会像从正前方传来，轻微的底噪会盖住耳机漏进来的原声。{on && '请对方说几句话，把掩蔽声调到刚好听不清原声即可。'}</p>
+    <p className="fine">请同时打开耳机的降噪，并关闭通透模式和对话感知。周围的声音也会变得不明显，走路或过马路时请关闭。</p>
+  </>
 }
 function JoinFromLink() {
   const [invalid, setInvalid] = useState(false)

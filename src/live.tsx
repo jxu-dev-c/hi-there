@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowUpDown, Headphones, History, LoaderCircle, Pause, Play, Settings, Square, X, Volume2, VolumeX, ArrowDown } from 'lucide-react'
+import { ArrowUpDown, Headphones, History, LoaderCircle, Pause, Play, Settings, Square, X, Volume2, VolumeX, ArrowDown, Waves } from 'lucide-react'
 import { hostSide, languages, listenerSide } from '../shared/protocol'
 import type { Language, Side } from '../shared/protocol'
 import { Brand, IconButton, sideLabel } from './ui'
@@ -80,6 +80,7 @@ export function Live({ session, state, show }: Props) {
       <div className="tools">
         {!guest && <IconButton label="核对原话" onClick={() => show('history')}><History size={21}/></IconButton>}
         {!single && <IconButton label="翻转对方的字幕" className={face ? 'pressed' : ''} onClick={() => setFace(!face)}><ArrowUpDown size={21}/></IconButton>}
+        {guest && <IconButton label="沉浸收听" className={state.immersion.on ? 'pressed' : ''} onClick={() => show('immersion')}><Waves size={21}/></IconButton>}
         {guest ? <IconButton label={copy.volume} onClick={() => session.configure({ volume: prefs.volume ? 0 : 0.85 })}>
           {prefs.volume ? <Volume2 size={21}/> : <VolumeX size={21}/>}
         </IconButton> : <IconButton label="设置" onClick={() => show('settings')}><Settings size={22}/></IconButton>}
@@ -97,7 +98,7 @@ export function Live({ session, state, show }: Props) {
   </main>
 }
 
-export function Guest({ session, state }: Props) {
+export function Guest({ session, state, show }: Props) {
   const { stage, issue } = state
   return <main className="guest-screen">
     <header className="topbar"><Brand/></header>
@@ -125,6 +126,7 @@ export function Guest({ session, state }: Props) {
         <h2>搞定！可以熄屏了</h2>
         <p>保持蓝牙耳机连接，把这台设备放进口袋。<br/>在收音机上选语言，点 Start 即可。</p>
         <p className="fine">{state.quick ? '已结束，2 分钟内可直接再开始。' : '待机保持连接，不开麦、不计费。'}</p>
+        <button className="text-button" onClick={() => show('immersion')}><Waves size={18}/>沉浸收听 · {state.immersion.on ? '已开启' : '未开启'}</button>
       </> : <h2>正在连接…</h2>}
       {stage !== 'left' && <button className="text-button muted" onClick={() => session.end()}>解除配对</button>}
     </div>
