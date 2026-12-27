@@ -40,7 +40,8 @@
   Start-Process $conhost -ArgumentList $arguments
   $ready = $false
   for ($i = 0; $i -lt 40 -and -not $ready; $i++) {
-    try { $ready = (Invoke-RestMethod "$url/api/status" -TimeoutSec 2).login -eq 'local' } catch { }
+    # Windows PowerShell can spend seconds on IPv6 before it reaches a server on 127.0.0.1.
+    $ready = "$(curl.exe -s --noproxy '*' --max-time 2 http://127.0.0.1:4317/api/status)".Contains('"login":"local"')
     if (-not $ready) { Start-Sleep -Milliseconds 500 }
   }
   if (-not $ready) { throw 'The local server did not respond. Port 4317 may be in use.' }
