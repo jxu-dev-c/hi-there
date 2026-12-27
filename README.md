@@ -107,3 +107,7 @@ Node.js 22.13 或更新版。首次运行 `npm ci`。本地开发用 `npm run de
 - 要同时测试两个浏览器，用不同的 `FIXTURE_PORT` 和 `--output` 分别运行 `npx playwright test --project WebKit` 和 `--project Chromium`。
 - GitHub Actions 在 main 推送和 PR 时运行。作者的 Vercel 项目从 main 自动部署。
 - 发布网页版：修改 `package.json` 的版本并合并，再推送同名标签，例如 `v1.1.0`。发布流程用 `npm run build:web` 构建，部署到 GitHub Pages，并创建 Release。
+
+## 许可
+
+[MIT](LICENSE)
