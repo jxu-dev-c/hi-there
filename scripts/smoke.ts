@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { resolve } from 'node:path'
 import { webkit, chromium, type Page } from 'playwright'
 import { gateway } from '../server/gateway'
+import { sites } from './site'
 import assert from 'node:assert/strict'
 
 if (existsSync('.env.local')) process.loadEnvFile('.env.local')
@@ -19,7 +20,7 @@ function synth(voice: string, rate: number, text: string) {
   return execFileSync('ffmpeg', ['-loglevel', 'error', '-i', file, '-ar', '24000', '-ac', '1', '-f', 's16le', '-'])
 }
 const silence = (ms: number) => Buffer.alloc(ms * 48)
-const app = remote ? { url: 'https://hi-there-ashy.vercel.app', close: async () => {} } : await gateway({ port: Number(process.env.PORT || 4317) })
+const app = remote ? { url: sites()[0]!, close: async () => {} } : await gateway({ port: Number(process.env.PORT || 4317) })
 const browser = await (process.argv.includes('--chromium') ? chromium : webkit).launch({ headless: false })
 
 // Measure each browser's own final output without playing it on the computer.

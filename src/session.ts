@@ -6,7 +6,7 @@ import { readImmersion, saveImmersion } from './immersion'
 import type { Immersion } from './immersion'
 import type { Access } from '../shared/relay'
 import { validConfig } from '../shared/protocol'
-import type { DeviceRole, Mode, Pair, Problem, Update } from '../shared/protocol'
+import type { DeviceRole, Mode, Pair, Problem, Status, Update } from '../shared/protocol'
 
 export function pocketTicket(params: URLSearchParams) {
   const ticket = params.get('pocket')
@@ -24,7 +24,6 @@ function savedPocket(): Access | undefined {
 
 export type Stage = 'waiting' | 'idle' | 'opening' | 'roles' | 'pairing' | 'invite' | 'paired' | 'connecting'
   | 'testing' | 'tested' | 'armed' | 'live' | 'paused' | 'guest' | 'left'
-type Status = { login: boolean, authorized: boolean, configured: boolean }
 type Invite = Extract<Update, { type: 'invite' }>
 interface State {
   stage: Stage
@@ -164,7 +163,8 @@ export class Session {
   private signedOut(loginError?: string) {
     this.end()
     this.clear()
-    this.set({ status: { login: true, authorized: false, configured: !!this.state.status?.configured }, loginError })
+    const { status } = this.state
+    this.set({ status: status && { ...status, authorized: false }, loginError })
   }
   async logout() {
     try {
@@ -173,12 +173,25 @@ export class Session {
       this.signedOut()
     } catch { this.set({ issue: 'offline' }) }
   }
+  // Exchange a password for a session, or store keys in a local copy.
+  async unlock(route: 'login' | 'keys', body: object): Promise<string | undefined> {
+    try {
+      const res = await fetch('/api/' + route, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      })
+      if (!res.ok) return (await res.json()).code
+      this.set({ loginError: undefined })
+      await this.status()
+    } catch { return 'offline' }
+  }
   async status() {
     try {
       const res = await fetch('/api/status', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
       if (!res.ok) throw Error()
       const status: Status = await res.json()
       if (!status.authorized && this.state.status?.authorized) this.signedOut('登录已过期，请重新登录。')
+      // A second phone cannot reach a server that only listens on this computer.
+      if (status.login === 'local' && this.state.prefs.mode !== 'text') this.configure({ mode: 'text' })
       this.set({ status, checking: false })
     } catch { this.set({ status: undefined, checking: false }) }
   }

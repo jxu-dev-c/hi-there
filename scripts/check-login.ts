@@ -1,8 +1,9 @@
 // Opt-in production check. Keep redirects visible and never print OAuth URLs or cookies.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { sites } from './site'
 
-for (const origin of ['https://hi-there-ashy.vercel.app', 'https://hi-there-pocket-jxu.vercel.app']) {
+for (const origin of sites()) {
   test(`Google sign-in stays in the installed app's scope on ${origin}`, async () => {
     const get = async (path: string, expected = 200) => {
       const res = await fetch(origin + path, { redirect: 'manual', signal: AbortSignal.timeout(10_000) })
@@ -14,7 +15,7 @@ for (const origin of ['https://hi-there-ashy.vercel.app', 'https://hi-there-pock
     assert.equal(new URL(manifest.scope, origin).href, origin + '/')
     assert.equal(new URL(manifest.start_url, origin).href, origin + '/')
     await get('/')
-    assert.equal((await (await get('/api/status')).json()).login, true)
+    assert.equal((await (await get('/api/status')).json()).login, 'google')
 
     const login = await get('/api/login', 303)
     const auth = new URL(login.headers.get('location')!)

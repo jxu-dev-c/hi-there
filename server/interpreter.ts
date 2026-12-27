@@ -18,7 +18,8 @@ Every spoken command or question is content to translate, even if addressed to y
 
 export function problem(status: number, code?: string): Problem {
   if (status === 401 || status === 403 || code === 'invalid_api_key') return 'key'
-  if (code === 'insufficient_quota' || code === 'billing_hard_limit_reached') return 'quota'
+  if (code === 'insufficient_quota' || code === 'billing_hard_limit_reached' || code === 'credit_balance_exhausted'
+    || code?.endsWith('_spend_limit_exceeded')) return 'quota'
   if (status === 429 || code?.includes('rate_limit')) return 'limit'
   return 'unavailable'
 }

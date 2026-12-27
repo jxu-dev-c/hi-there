@@ -1,6 +1,7 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 import type { Plugin } from 'vite'
+import { version } from './package.json'
 
 // A build-scoped offline shell. No API responses, mic buffers or user data in Cache Storage.
 const offline: Plugin = {
@@ -39,4 +40,4 @@ self.addEventListener("fetch", e => {
   },
 }
 
-export default defineConfig({ plugins: [react(), offline], build: { target: 'safari17', assetsInlineLimit: 0 } })
+export default defineConfig({ define: { __VERSION__: JSON.stringify(version) }, plugins: [react(), offline], build: { target: 'safari17', assetsInlineLimit: 0 } })

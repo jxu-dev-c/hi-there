@@ -48,3 +48,8 @@ export type Update =
   | { type: 'caption', side: Side, delta: string, start: number, end: number }
   | { type: 'source', side: 'mic', delta: string, start: number, end: number }
   | { type: 'error', code: Problem }
+
+// How this copy recognizes its owner. A local copy only listens on this computer.
+export type Status = { login: 'google' | 'password' | 'local' | null, authorized: boolean, configured: boolean, usage: boolean }
+// Organization spend in US dollars by UTC day, omitting days without spend.
+export type Usage = { today: number, days: { start: number, cost: number }[] }

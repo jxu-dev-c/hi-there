@@ -8,6 +8,8 @@ import {
 import { codes, hostSide, languages, modes, sidelist } from '../shared/protocol'
 import type { Language, Mode, Side } from '../shared/protocol'
 import { Hero, Mark } from './art'
+import { Credit, CreditNote, KeyForm, SecretForm } from './credit'
+import { Install } from './install'
 import { duration } from './conversation'
 import { issueText } from './messages'
 import { pocketTicket, type Session } from './session'
@@ -64,10 +66,23 @@ export function Login({ state, session }: Props) {
       <Hero mode={state.prefs.mode} pair={state.prefs.pair}/>
       <section className="setup sign-in">
         <h2>双人实时同传</h2>
-        <p>自带两台设备用口袋同传，一台也能看字幕。</p>
+        <p>{status?.login === 'local' ? '面对面看字幕。密钥只保存在这台电脑上，语音直接发送至 OpenAI。' : '自带两台设备用口袋同传，一台也能看字幕。'}</p>
         {checking ? <p role="status">正在检查登录状态…</p> : !status ?
           <button className="secondary" onClick={() => void session.status()}>连接失败，点此重试</button>
-          : !status.login ? <p role="alert">尚未配置 Google 登录，请检查服务端设置。</p>
+          : !status.login ? <p role="alert">尚未配置登录方式，请检查服务端设置。</p>
+          : status.login === 'local' ? <>
+            <KeyForm session={session} field="key"/>
+            <p className="fine"><a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">创建 API 密钥</a>，并在 OpenAI 项目中设置支出上限。</p>
+            <Install/>
+          </>
+          : status.login === 'password' ? <>
+            {loginError && <p role="alert">{loginError}</p>}
+            <SecretForm label="访问密码" submit="登录" send={async password => {
+              const code = await session.unlock('login', { password })
+              return code && (code === 'auth' ? '密码不正确。' : '暂时无法连接，请重试。')
+            }}/>
+            <JoinFromLink/>
+          </>
           : <>
             {loginError && <p role="alert">{loginError}</p>}
             <a className="secondary google" href="/api/login">
@@ -233,8 +248,9 @@ function JoinFromLink() {
 export function Settings({ session, state, show }: Props) {
   const { volume, mode, pair, awake } = state.prefs
   const [before, setBefore] = useState(0.85)
+  const local = state.status?.login === 'local'
   return <>
-    {['idle', 'waiting', 'roles', 'pairing', 'invite', 'paired', 'armed'].includes(state.stage) && <>
+    {!local && ['idle', 'waiting', 'roles', 'pairing', 'invite', 'paired', 'armed'].includes(state.stage) && <>
       <h3>收听方式</h3>
       <div className="rows modes" role="group" aria-label="收听方式">
         {modes.map(key => {
@@ -271,12 +287,15 @@ export function Settings({ session, state, show }: Props) {
     </div>
     <h3>语音与隐私</h3>
     <div className="rows"><div className="row"><Mark/>GPT-Live 1.2
-      <small className="push">{state.status?.configured ? '已配置' : state.status ? '待配置' : '离线'}</small></div></div>
+      <small className="push">{state.status?.configured ? '已配置' : state.status ? '待配置' : '离线'}</small></div>
+      {state.status?.authorized && <Credit session={session} status={state.status}/>}</div>
+    {state.status?.authorized && <CreditNote status={state.status}/>}
     <p className="fine">语音直接发送至 OpenAI。两路翻译同时计费，每分钟合计约 0.10 美元。暂停或结束会关闭两路连接。</p>
     <p className="fine">本应用不保存录音，译文仅保留在本页。开始前请征得对方同意。重要信息请当面核实。</p>
     {state.stage === 'idle' && state.status?.authorized &&
-      <button className="text-button" onClick={() => { show(null); void session.logout() }}><LogOut size={18}/>退出登录</button>}
-    <div className="version">Hi There　1.0</div>
+      <button className="text-button" onClick={() => { show(null); void session.logout() }}><LogOut size={18}/>{local ? '移除密钥' : '退出登录'}</button>}
+    <Install/>
+    <div className="version">Hi There　{__VERSION__}</div>
   </>
 }
 
