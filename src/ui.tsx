@@ -66,14 +66,14 @@ export function Login({ state, session }: Props) {
       <Hero mode={state.prefs.mode} pair={state.prefs.pair}/>
       <section className="setup sign-in">
         <h2>双人实时同传</h2>
-        <p>{status?.login === 'local' ? '面对面看字幕。密钥只保存在这台电脑上，语音直接发送至 OpenAI。' : '自带两台设备用口袋同传，一台也能看字幕。'}</p>
+        <p>{status?.login === 'local' ? '面对面看字幕。密钥只保存在这台设备上，语音直接发送至 OpenAI。' : '自带两台设备用口袋同传，一台也能看字幕。'}</p>
         {checking ? <p role="status">正在检查登录状态…</p> : !status ?
           <button className="secondary" onClick={() => void session.status()}>连接失败，点此重试</button>
           : !status.login ? <p role="alert">尚未配置登录方式，请检查服务端设置。</p>
           : status.login === 'local' ? <>
+            <Install first/>
             <KeyForm session={session} field="key"/>
             <p className="fine"><a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">创建 API 密钥</a>，并在 OpenAI 项目中设置支出上限。</p>
-            <Install/>
           </>
           : status.login === 'password' ? <>
             {loginError && <p role="alert">{loginError}</p>}

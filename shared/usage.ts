@@ -1,5 +1,5 @@
-import type { Usage } from '../shared/protocol.js'
-import type { Ephemeral } from './cloud.js'
+import type { Usage } from './protocol.js'
+import type { Ephemeral } from '../server/cloud.js'
 
 const DAY = 86_400
 const usageDays = 180

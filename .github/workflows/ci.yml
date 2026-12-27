@@ -28,7 +28,7 @@ jobs:
           cache: npm
       - run: npm ci
       - name: Typecheck and build the PWA
-        run: npm run build
+        run: npm run build && npm run build:web
       - name: Test session controls, server and PCM capture
         run: npm test
       - name: Install Playwright browsers

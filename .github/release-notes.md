@@ -1,19 +1,12 @@
-在自己的电脑上运行 Hi There，无需部署，也无需 Apple 开发者账号。
+打开网页即可安装，无需应用商店、开发者账号或服务器。
 
-**macOS**：打开「终端」，运行
+1. 准备一个 [OpenAI API 密钥](https://platform.openai.com/api-keys)。建议为它单独建一个项目，并设置[支出上限](https://developers.openai.com/api/docs/guides/spend-limits)。
+2. 用手机打开 **https://jxu-dev-c.github.io/hi-there/** 并安装：
+   - **iPhone / iPad**：点「分享 → 添加到主屏幕」。
+   - **Android**：在 Chrome 中点「安装应用」，或选择「菜单 → 添加到主屏幕」。
+   - **电脑**：在 Chrome 或 Edge 中点「安装应用」，在 Safari 中选择「文件 → 添加到程序坞」。
+3. 从主屏幕打开，填入密钥即可开始。
 
-```sh
-curl -fsSL https://github.com/jxu-dev-c/hi-there/releases/latest/download/install.sh | sh
-```
+密钥只保存在你的设备上，应用只与 OpenAI 通信。网页版支持字幕模式。使用两台设备的口袋同传，请[部署到自己的 Vercel](https://github.com/jxu-dev-c/hi-there#部署到自己的-vercel)。
 
-**Windows**：打开 PowerShell，运行
-
-```powershell
-irm https://github.com/jxu-dev-c/hi-there/releases/latest/download/install.ps1 | iex
-```
-
-浏览器会打开 `http://localhost:4317`。填入自己的 OpenAI API 密钥，再点「安装应用」。Safari 请选择「文件 → 添加到程序坞」。
-
-本地版只有字幕模式，密钥保存在这台电脑上。要在手机上使用，或使用两台设备的口袋同传，请按 [README](https://github.com/jxu-dev-c/hi-there#部署到自己的-vercel) 部署到自己的 Vercel。
-
-更新时重新运行安装命令，密钥会保留。
+`hi-there-web.zip` 是同一份网页，可以放到任何支持 HTTPS 的静态网站。

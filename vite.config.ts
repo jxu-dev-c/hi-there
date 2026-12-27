@@ -9,11 +9,11 @@ const offline: Plugin = {
   apply: 'build',
   enforce: 'post',
   generateBundle(_opts, bundle) {
-    const list = ['/', '/icon.svg', '/apple-touch-icon.png', '/icon-192.png', '/icon-512.png', '/manifest.webmanifest',
-      ...Object.keys(bundle).filter(name => name.startsWith('assets/')).map(name => '/' + name)]
+    const list = ['./', 'icon.svg', 'apple-touch-icon.png', 'icon-192.png', 'icon-512.png', 'manifest.webmanifest',
+      ...Object.keys(bundle).filter(name => name.startsWith('assets/'))]
     const id = 'hi-there-' + Date.now()
     this.emitFile({ type: 'asset', fileName: 'sw.js', source: `
-const cacheName = ${JSON.stringify(id)}, shell = ${JSON.stringify(list)};
+const cacheName = ${JSON.stringify(id)}, shell = ${JSON.stringify(list)}.map(path => new URL(path, self.location).pathname);
 self.addEventListener("install", e => e.waitUntil((async () => {
   const cache = await caches.open(cacheName);
   await cache.addAll(shell);
@@ -40,4 +40,21 @@ self.addEventListener("fetch", e => {
   },
 }
 
-export default defineConfig({ define: { __VERSION__: JSON.stringify(version) }, plugins: [react(), offline], build: { target: 'safari17', assetsInlineLimit: 0 } })
+// GitHub Pages cannot send headers. The web edition may only contact OpenAI.
+const policy: Plugin = {
+  name: 'static-policy',
+  transformIndexHtml: () => [{ tag: 'meta', injectTo: 'head-prepend', attrs: {
+    'http-equiv': 'Content-Security-Policy',
+    content: "default-src 'self'; connect-src 'self' https://api.openai.com; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'",
+  } }],
+}
+
+// `--mode static` builds the web edition. It runs from any HTTPS folder without a server.
+export default defineConfig(({ mode }) => {
+  const web = mode === 'static'
+  return {
+    base: web ? './' : '/', plugins: [react(), offline, web && policy],
+    define: { __VERSION__: JSON.stringify(version) },
+    build: { target: 'safari17', assetsInlineLimit: 0, outDir: web ? 'dist-web' : 'dist' },
+  }
+})

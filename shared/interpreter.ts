@@ -1,5 +1,5 @@
-import { MODEL, RATE, languages } from '../shared/protocol.js'
-import type { Pair, Problem, Side } from '../shared/protocol.js'
+import { MODEL, RATE, languages } from './protocol.js'
+import type { Pair, Problem, Side } from './protocol.js'
 
 export function settings(pair: Pair, side: Side) {
   const { voice, spoken: target } = languages[pair[side]]
@@ -22,4 +22,24 @@ export function problem(status: number, code?: string): Problem {
     || code?.endsWith('_spend_limit_exceeded')) return 'quota'
   if (status === 429 || code?.includes('rate_limit')) return 'limit'
   return 'unavailable'
+}
+
+export const sdp = (v: unknown): v is string => typeof v === 'string' && v.length < 65_536 && v.startsWith('v=0') && !/^m=video/m.test(v)
+
+export async function negotiate(key: string, pair: Pair, side: Side, offer: string, upstream: typeof fetch = fetch) {
+  const config = settings(pair, side)
+  // Instant Connect prepares an SDP answer. OpenAI only starts inference after ICE
+  // connects, so a failed second request does not leave the first side running.
+  const res = await upstream('https://api.openai.com/v1/live/connections', {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + key, 'content-type': 'application/json' },
+    body: JSON.stringify({
+      transport: { type: 'webrtc', sdp: offer },
+      session: { ...config, audio: { output: config.audio.output } },
+    }),
+    signal: AbortSignal.timeout(12_000),
+  })
+  const body = await res.json()
+  if (!res.ok || !sdp(body.transport?.sdp)) return { error: problem(res.status, body.error?.code) }
+  return { answer: body.transport.sdp as string }
 }

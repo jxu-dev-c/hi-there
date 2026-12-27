@@ -1,10 +1,10 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
-import { cloud, type Local } from '../server/cloud'
+import { cloud } from '../server/cloud'
 import { memoryCache } from '../server/gateway'
-import { problem } from '../server/interpreter'
-import { usage } from '../server/usage'
+import { problem } from '../shared/interpreter'
+import { usage } from '../shared/usage'
 import { anchorAt, monthSpend, remaining } from '../src/balance'
 
 const DAY = 86_400
@@ -84,26 +84,6 @@ test('a password copy issues sessions, refuses weak passwords and revokes sessio
   assert.equal((await call(opts, 'GET', 'usage')).status, 401)
   assert.equal((await call(opts, 'GET', 'usage', undefined, cookie)).status, 200)
   assert.equal((await call({ ...opts, admin: '' }, 'GET', 'usage', undefined, cookie)).status, 503)
-  // Keys can only be stored by a local copy.
+  // A server never accepts keys from a browser.
   assert.equal((await call(opts, 'POST', 'keys', { key: 'sk-0123456789abcdefghij' }, cookie)).status, 404)
-})
-
-test('a local copy checks keys before saving and forgets them on request', async () => {
-  const local: Local = { key: '', admin: '', async save(keys) { Object.assign(local, keys) } }
-  const upstream: typeof fetch = async (url, init) => {
-    const auth = new Headers(init?.headers).get('authorization')!
-    if (String(url).endsWith('/models')) return Response.json({}, { status: auth.includes('rejected') ? 401 : 403 })
-    return Response.json({ data: [], has_more: false }, { status: auth.includes('admin') ? 200 : 403 })
-  }
-  const post = (body: object, from = origin) => call({ local, upstream }, 'POST', 'keys', body, '', from)
-  const key = 'sk-proj-0123456789abcdef', admin = 'sk-admin-0123456789abcdef'
-  assert.equal((await post({ key }, 'https://elsewhere.example')).status, 403)
-  for (const bad of ['', 'pk-0123456789abcdefghij', 'sk-rejected-0123456789abcdef']) assert.deepEqual(await (await post({ key: bad })).json(), { code: 'key' })
-  assert.equal(local.key, '')
-  assert.equal((await post({ key })).status, 204)
-  assert.deepEqual(await (await post({ admin: 'sk-proj-without-access-to-usage' })).json(), { code: 'admin' })
-  assert.equal((await post({ admin })).status, 204)
-  assert.deepEqual([local.key, local.admin], [key, admin])
-  assert.equal((await call({ local, upstream }, 'POST', 'logout')).status, 204)
-  assert.deepEqual([local.key, local.admin], ['', ''])
 })

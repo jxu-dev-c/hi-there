@@ -766,7 +766,7 @@ test('the credit bar starts from an entered balance and falls with real spend', 
   await expect(page.getByRole('link', { name: '在 OpenAI 查看' })).toBeVisible()
 })
 
-// The fixture serves a local copy and a password copy on the next two ports.
+// The fixture serves the web edition and a password copy on the next two ports.
 const copy = (offset: number) => 'http://localhost:' + (Number(process.env.FIXTURE_PORT || 4475) + offset) + '/'
 test('a self-hosted copy signs in with its password', async ({ page }) => {
   await page.goto(copy(2))
@@ -783,24 +783,60 @@ test('a self-hosted copy signs in with its password', async ({ page }) => {
   await expect(page.getByLabel('访问密码')).toBeVisible()
 })
 
-test('a local copy asks for a key, offers captions only and can show credit', async ({ page }) => {
+test('the web edition keeps the key on this device and calls only OpenAI', async ({ page }) => {
   await synthetic(page)
-  await page.goto(copy(1))
+  const calls: string[] = []
+  let refuse = ''
+  await page.route('https://api.openai.com/**', async route => {
+    const req = route.request()
+    const path = new URL(req.url()).pathname
+    const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' }
+    if (req.method() === 'OPTIONS') return route.fulfill({ headers })
+    const key = (await req.allHeaders()).authorization
+    calls.push(path + ' ' + key)
+    if (path.endsWith('/models')) return route.fulfill({ headers, status: key!.includes('rejected') ? 401 : 200, json: {} })
+    if (path.endsWith('/costs')) return route.fulfill({ headers, status: key!.includes('admin') ? 200 : 403, json: { data: [], has_more: false } })
+    if (refuse) return route.fulfill({ headers, status: 429, json: { error: { code: refuse } } })
+    const { session, transport } = req.postDataJSON()
+    expect(session).toMatchObject({ model: 'gpt-live-1.2', store: false })
+    return route.fulfill({ headers, json: { transport } })
+  })
+  const other: string[] = []
+  page.on('request', req => { if (/\/api\//.test(new URL(req.url()).pathname)) other.push(req.url()) })
+  const home = copy(1) + 'hi-there/'
+  await page.goto(home)
   const key = page.getByLabel('OpenAI API 密钥')
   await key.fill('sk-rejected-by-openai-0000')
   await tap(page, '保存并开始')
   await expect(page.getByRole('alert')).toContainText('OpenAI 拒绝了这个密钥')
-  await capture(page, 'local-key')
+  await capture(page, 'web-key')
   await key.fill('sk-synthetic-audio-only-0000')
   await tap(page, '保存并开始')
+  await expect(button(page, 'Start')).toBeVisible()
+  await page.reload()
+  refuse = 'credit_balance_exhausted'
+  await tap(page, 'Start')
+  await expect(page.getByRole('alert')).toContainText('余额')
+  await tap(page, '知道了')
+  refuse = ''
   await tap(page, 'Start')
   await waitForWords(page)
   await tap(page, '结束')
   await tap(page, '设置')
   await expect(page.getByRole('group', { name: '收听方式' })).toHaveCount(0)
+  await page.getByLabel('Admin Key（可选）').fill('sk-proj-without-usage-access')
+  await tap(page, '保存')
+  await expect(page.getByRole('alert')).toContainText('Admin Key 无效')
   await page.getByLabel('Admin Key（可选）').fill('sk-admin-usage-read-only')
   await tap(page, '保存')
   await expect(button(page, '填入余额')).toBeVisible()
   await tap(page, '移除密钥')
   await expect(key).toBeVisible()
+  expect(await page.evaluate(() => localStorage.getItem('hi-there:keys'))).toBeNull()
+  expect(calls.filter(call => call.startsWith('/v1/live/connections'))).toHaveLength(4)
+  expect(other).toEqual([])
+  // Every installed file has to stay inside the published folder.
+  const manifest = await (await page.request.get(home + 'manifest.webmanifest')).json()
+  for (const path of [manifest.start_url, manifest.scope]) expect(new URL(path, home).href).toBe(home)
+  for (const icon of manifest.icons) expect((await page.request.get(new URL(icon.src, home).href)).status()).toBe(200)
 })

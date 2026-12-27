@@ -1,3 +1,4 @@
+import { api } from './api'
 import { CloudLink } from './cloud'
 import { AudioEngine, AudioIssue, rms } from './audio'
 import { appendText, readPreferences } from './conversation'
@@ -168,15 +169,15 @@ export class Session {
   }
   async logout() {
     try {
-      const res = await fetch('/api/logout', { method: 'POST' })
+      const res = await api('logout', { method: 'POST' })
       if (!res.ok) throw Error()
       this.signedOut()
     } catch { this.set({ issue: 'offline' }) }
   }
-  // Exchange a password for a session, or store keys in a local copy.
+  // Exchange a password for a session, or store keys in the web edition.
   async unlock(route: 'login' | 'keys', body: object): Promise<string | undefined> {
     try {
-      const res = await fetch('/api/' + route, {
+      const res = await api(route, {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       })
       if (!res.ok) return (await res.json()).code
@@ -186,11 +187,11 @@ export class Session {
   }
   async status() {
     try {
-      const res = await fetch('/api/status', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
+      const res = await api('status', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
       if (!res.ok) throw Error()
       const status: Status = await res.json()
       if (!status.authorized && this.state.status?.authorized) this.signedOut('登录已过期，请重新登录。')
-      // A second phone cannot reach a server that only listens on this computer.
+      // Two devices need a server to relay audio between them.
       if (status.login === 'local' && this.state.prefs.mode !== 'text') this.configure({ mode: 'text' })
       this.set({ status, checking: false })
     } catch { this.set({ status: undefined, checking: false }) }

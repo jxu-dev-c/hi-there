@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { ChevronRight, CircleDollarSign } from 'lucide-react'
 import type { Status, Usage } from '../shared/protocol'
+import { api } from './api'
 import { anchorAt, monthSpend, perMinute, readAnchor, remaining, saveAnchor } from './balance'
 import type { Session } from './session'
 
@@ -23,7 +24,7 @@ export function Credit({ session, status }: { session: Session, status: Status }
     const stop = new AbortController()
     void (async () => {
       try {
-        const res = await fetch('/api/usage', { cache: 'no-store', signal: stop.signal })
+        const res = await api('usage', { cache: 'no-store', signal: stop.signal })
         const body = await res.json()
         if (!res.ok) return setError(body.code === 'admin' ? 'Admin Key 无效，或没有读取用量的权限。' : '暂时无法读取用量，请稍后再试。')
         setUsage(body)
@@ -75,7 +76,7 @@ const keyFields = {
   key: { label: 'OpenAI API 密钥', submit: '保存并开始', bad: 'OpenAI 拒绝了这个密钥，请检查后重试。' },
   admin: { label: 'Admin Key（可选）', submit: '保存', bad: 'Admin Key 无效，或没有读取用量的权限。' },
 }
-// Only a local copy accepts keys in the browser. It stores them on this computer.
+// Only the web edition accepts keys here. They stay in this browser's storage.
 export function KeyForm({ session, field }: { session: Session, field: 'key' | 'admin' }) {
   const { label, submit, bad } = keyFields[field]
   return <SecretForm label={label} submit={submit} send={async value => {
