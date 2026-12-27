@@ -34,6 +34,8 @@
   # The installed web app needs its local server, so start it at sign-in without a window.
   $conhost = "$env:SystemRoot\System32\conhost.exe"
   $arguments = "--headless `"$node`" `"$(Join-Path $app 'server.mjs')`""
+  # A new Windows account may not have this key. -Force would erase other startup entries.
+  if (-not (Test-Path $run)) { New-Item $run | Out-Null }
   Set-ItemProperty $run -Name HiThere -Value "`"$conhost`" $arguments"
   Start-Process $conhost -ArgumentList $arguments
   $ready = $false
