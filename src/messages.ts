@@ -1,7 +1,7 @@
 import type { Problem } from '../shared/protocol'
 
 export const issueText: Record<Problem, [string, string]> = {
-  key: ['需要检查 API 密钥', '请检查服务端的 OpenAI 密钥配置。'],
+  key: ['需要检查 API 密钥', '请检查 OpenAI API 密钥是否有效，以及是否有 Live API 权限。'],
   quota: ['API 额度不足', '请检查 OpenAI 项目的余额和支出上限。'],
   limit: ['暂时达到请求上限', '请等待片刻，再继续同传。'],
   offline: ['连接已中断', '请检查网络是否畅通，再试一次。'],

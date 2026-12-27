@@ -1,59 +1,62 @@
 import { randomUUID } from 'node:crypto'
 import { sidelist, validConfig } from '../shared/protocol.js'
-import type { Pair, Side } from '../shared/protocol.js'
-import { settings, problem } from './interpreter.js'
+import type { Status } from '../shared/protocol.js'
+import { negotiate, sdp } from '../shared/interpreter.js'
 import { graceSeconds, permits, roomFor, saveRoom } from './credentials.js'
 import { login, type Google } from './google.js'
+import { minPassword, passwordLogin } from './password.js'
+import { usage } from '../shared/usage.js'
 
 export interface Ephemeral {
   get: (key: string) => Promise<unknown>
   set: (key: string, value: unknown, options: { ttl: number, name: string }) => Promise<void>
   delete: (key: string) => Promise<void>
 }
-type Options = { secret: string, key: string, cache: Ephemeral, upstream?: typeof fetch, google?: Google }
+type Options = {
+  secret: string, key: string, admin?: string, cache: Ephemeral, upstream?: typeof fetch,
+  google?: Google, password?: string,
+}
 function result(status: number, data?: object) {
   const headers = new Headers({ 'cache-control': 'private, no-store' })
   return data ? Response.json(data, { status, headers }) : new Response(null, { status, headers })
 }
 const failure = (status: number, code: string) => result(status, { code })
-const sdp = (v: unknown): v is string => typeof v === 'string' && v.length < 65_536 && v.startsWith('v=0') && !/^m=video/m.test(v)
 const validId = (v: unknown): v is string => typeof v === 'string' && /^[0-9a-f-]{36}$/.test(v)
 
-async function negotiate(opts: Options, pair: Pair, side: Side, offer: string) {
-  const config = settings(pair, side)
-  // Instant Connect prepares an SDP answer. OpenAI only starts inference after ICE
-  // connects, so a failed second request does not leave the first side running.
-  const res = await (opts.upstream || fetch)('https://api.openai.com/v1/live/connections', {
-    method: 'POST',
-    headers: { Authorization: 'Bearer ' + opts.key, 'content-type': 'application/json' },
-    body: JSON.stringify({
-      transport: { type: 'webrtc', sdp: offer },
-      session: { ...config, audio: { output: config.audio.output } },
-    }),
-    signal: AbortSignal.timeout(12_000),
-  })
-  const body = await res.json()
-  if (!res.ok || !sdp(body.transport?.sdp)) return { error: problem(res.status, body.error?.code) }
-  return { answer: body.transport.sdp as string }
-}
-
 export async function cloud(request: Request, opts: Options): Promise<Response> {
-  const { cache, secret, key } = opts
+  const { cache, secret, key, admin, password } = opts
   const url = new URL(request.url)
   const op = url.searchParams.get('op') ?? url.pathname.split('/').pop()
-  const account = opts.google && secret.length >= 32 ? login(request, secret, opts.google) : undefined
+  const ready = secret.length >= 32
+  const google = ready && opts.google ? login(request, secret, opts.google) : undefined
+  const simple = ready && !google && password && password.length >= minPassword ? passwordLogin(request, secret, password) : undefined
+  const account = google ?? simple
   if (request.method === 'GET' && (op === 'login' || op === 'callback')) {
-    if (!account) return failure(503, 'auth')
-    return op === 'login' ? account.start() : account.callback()
+    if (!google) return failure(503, 'auth')
+    return op === 'login' ? google.start() : google.callback()
   }
   const owner = await account?.authorized() ?? false
   if (op === 'status' && request.method === 'GET') {
-    return result(200, { transport: 'webrtc', configured: !!key, login: !!account, authorized: owner, local: false, pairing: true })
+    const status: Status = {
+      login: google ? 'google' : simple ? 'password' : null,
+      authorized: owner, configured: !!key, usage: !!admin,
+    }
+    return result(200, status)
+  }
+  if (op === 'usage' && request.method === 'GET') {
+    if (!owner) return failure(401, 'auth')
+    if (!admin) return failure(503, 'admin')
+    const spend = await usage(admin, cache, opts.upstream).catch(() => 'unavailable' as const)
+    return typeof spend === 'string' ? failure(502, spend) : result(200, spend)
   }
   if (request.method !== 'POST') return failure(405, 'invalid')
   if (request.headers.get('origin') !== url.origin) return failure(403, 'auth')
   if (!account) return failure(503, 'auth')
   if (op === 'logout') return account.logout()
+  if (simple && op === 'login') {
+    const body = await request.json().catch(() => undefined)
+    return await simple.submit(body?.password) ?? failure(401, 'auth')
+  }
   if (op !== 'room' && op !== 'rtc') return failure(404, 'invalid')
   if (!key) return failure(503, 'key')
   const auth = permits(secret)
@@ -127,7 +130,7 @@ export async function cloud(request: Request, opts: Options): Promise<Response> 
   }
   await renew()
   try {
-    const replies = await Promise.all(sidelist.map(i => negotiate(opts, body.config.pair, i, body.offers[i])))
+    const replies = await Promise.all(sidelist.map(i => negotiate(key, body.config.pair, i, body.offers[i], opts.upstream)))
     const error = replies.find(r => r.error)?.error
     if (error) { await cache.delete(lease); return failure(502, error) }
     // Failed starts and rescanning a QR must not extend the grace period.

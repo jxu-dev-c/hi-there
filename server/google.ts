@@ -1,5 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
-import { createRemoteJWKSet, jwtVerify, SignJWT, type JWTVerifyGetKey } from 'jose'
+import { createRemoteJWKSet, jwtVerify, type JWTVerifyGetKey } from 'jose'
+import { cookies, sessionSeconds } from './session.js'
 
 export interface Google {
   clientId: string
@@ -17,34 +18,14 @@ export function googleConfig(): Google | undefined {
 }
 
 const keys = createRemoteJWKSet(new URL('https://www.googleapis.com/oauth2/v3/certs'))
-const sessionSeconds = 90 * 24 * 3600
 const flowSeconds = 600
 const random = () => randomBytes(32).toString('base64url')
 
 export function login(request: Request, secret: string, google: Google) {
-  const { origin, searchParams, protocol } = new URL(request.url)
+  const { origin, searchParams } = new URL(request.url)
   const redirect = origin + '/api/callback'
-  const secure = protocol === 'https:'
-  const key = Buffer.from(secret)
-  const name = (kind: string) => (secure ? '__Host-' : '') + 'hi-' + kind
-  const cookie = (kind: string, token = '', age = 0) =>
-    name(kind) + '=' + token + '; Path=/; Max-Age=' + age + (secure ? '; Secure' : '') + '; HttpOnly; SameSite=Lax'
+  const { cookie, sign, read } = cookies(request, secret, google.clientId)
   const headers = new Headers({ 'cache-control': 'private, no-store', 'referrer-policy': 'no-referrer' })
-  function sign(kind: string, claims: Record<string, string>, seconds: number) {
-    return new SignJWT(claims).setProtectedHeader({ alg: 'HS256' })
-      .setIssuer(origin).setAudience(google.clientId + ':' + kind)
-      .setIssuedAt().setExpirationTime(Math.floor(Date.now() / 1000) + seconds).sign(key)
-  }
-  async function read(kind: string) {
-    const prefix = name(kind) + '='
-    const token = request.headers.get('cookie')?.split(/;\s*/).find(c => c.startsWith(prefix))?.slice(prefix.length)
-    if (!token) return
-    try {
-      return (await jwtVerify(token, key, {
-        algorithms: ['HS256'], issuer: origin, audience: google.clientId + ':' + kind, requiredClaims: ['exp'],
-      })).payload
-    } catch { return }
-  }
   const go = (location: string) => {
     headers.set('location', location)
     return new Response(null, { status: 303, headers })

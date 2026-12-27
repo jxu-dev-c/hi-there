@@ -1,5 +1,6 @@
 import { FRAME_SAMPLES, hostSide, listenerSide, sidelist, validConfig } from '../shared/protocol'
 import type { Config, DeviceRole, Problem, Side, Update } from '../shared/protocol'
+import { api } from './api'
 import { rms } from './audio'
 import type { AudioEngine } from './audio'
 import { EchoGuard } from './echo'
@@ -20,7 +21,7 @@ class ConnectionIssue extends Error {
   constructor(public code: Problem) { super(code) }
 }
 async function request(route: 'rtc' | 'room', body: object, signal?: AbortSignal) {
-  const res = await fetch('/api/' + route, {
+  const res = await api(route, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     credentials: 'same-origin', cache: 'no-store', body: JSON.stringify(body), signal,
     keepalive: 'action' in body && ['release', 'finish', 'disconnect'].includes(String(body.action)),

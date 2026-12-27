@@ -17,7 +17,7 @@
   },
   "rewrites": [
     {
-      "source": "/api/:action(status|login|callback|logout|rtc|room)",
+      "source": "/api/:action(status|login|callback|logout|rtc|room|usage)",
       "destination": "/api/bridge?op=:action"
     }
   ],
@@ -27,7 +27,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; connect-src 'self' wss://hi-there-ashy.vercel.app; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
+          "value": "default-src 'self'; connect-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
         },
         {
           "key": "Permissions-Policy",

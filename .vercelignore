@@ -11,6 +11,7 @@
 node_modules
 coverage
 dist
+dist-web
 test-results
 playwright-report
 启动同传.command

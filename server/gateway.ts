@@ -8,6 +8,7 @@ import { cloud } from './cloud.js'
 import { googleConfig, type Google } from './google.js'
 import { createRelay } from './relay.js'
 import type { ViteDevServer } from 'vite'
+import vercel from '../vercel.json' with { type: 'json' }
 
 const types: Record<string,string> = {
   '.html': 'text/html; charset=utf-8', '.js':'text/javascript', '.css':'text/css', '.png':'image/png',
@@ -29,8 +30,10 @@ export function memoryCache() {
 export async function gateway({
   port, vite, upstream, google = googleConfig(),
   secret = process.env.HI_THERE_SECRET || randomUUID(), key = process.env.OPENAI_API_KEY || '',
+  admin = process.env.OPENAI_ADMIN_KEY?.trim(), password = process.env.HI_THERE_PASSWORD?.trim(),
 }: {
-  port: number, vite?: ViteDevServer, upstream?: typeof fetch, key?: string, google?: Google, secret?: string
+  port: number, vite?: ViteDevServer, upstream?: typeof fetch, key?: string, admin?: string,
+  google?: Google, password?: string, secret?: string
 }) {
   const cache = memoryCache()
   const relay = createRelay()
@@ -40,6 +43,8 @@ export async function gateway({
     if (!allowed(req.headers.host)) return res.writeHead(403).end()
     const path = req.url?.split('?')[0] || '/'
     res.setHeader('Cache-Control','no-store')
+    // Vite's development client needs inline scripts. Everything else matches production.
+    if (!vite) for (const { key, value } of vercel.headers[0]!.headers) res.setHeader(key, value)
     try {
       if (path.startsWith('/api/')) {
         const chunks: Buffer[] = []
@@ -47,7 +52,7 @@ export async function gateway({
         const response = await cloud(new Request('http://' + req.headers.host + req.url, {
           method: req.method, body: chunks.length ? Buffer.concat(chunks) : undefined,
           headers: { origin:req.headers.origin || '', cookie:req.headers.cookie || '' },
-        }), { cache, secret, key, upstream, google })
+        }), { cache, secret, key, admin, upstream, google, password })
         for (const [k,v] of response.headers) if (k !== 'set-cookie') res.setHeader(k,v)
         res.setHeader('set-cookie', response.headers.getSetCookie())
         return res.writeHead(response.status).end(await response.text())
