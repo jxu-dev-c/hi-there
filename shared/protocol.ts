@@ -1,16 +1,16 @@
 export const languages = {
-  zh: { name: '中文', local: '中文', spoken: 'Mandarin Chinese', voice: 'bailin', tag: 'zh-Hans' },
-  en: { name: '英语', local: 'English', spoken: 'English', voice: 'gleam', tag: 'en' },
-  ja: { name: '日语', local: '日本語', spoken: 'Japanese', voice: 'harema', tag: 'ja' },
-  ko: { name: '韩语', local: '한국어', spoken: 'Korean', voice: 'noeul', tag: 'ko' },
-  fr: { name: '法语', local: 'Français', spoken: 'French', voice: 'brise', tag: 'fr' },
-  es: { name: '西班牙语', local: 'Español', spoken: 'Spanish', voice: 'senda', tag: 'es' },
-  de: { name: '德语', local: 'Deutsch', spoken: 'German', voice: 'nuri', tag: 'de' },
-  it: { name: '意大利语', local: 'Italiano', spoken: 'Italian', voice: 'marin', tag: 'it' },
-  pt: { name: '葡萄牙语', local: 'Português', spoken: 'Brazilian Portuguese', voice: 'bossa', tag: 'pt-BR' },
-  hi: { name: '印地语', local: 'हिन्दी', spoken: 'Hindi', voice: 'nira', tag: 'hi' },
-  ar: { name: '阿拉伯语', local: 'العربية', spoken: 'Arabic', voice: 'yomna', tag: 'ar' },
-  tr: { name: '土耳其语', local: 'Türkçe', spoken: 'Turkish', voice: 'yaz', tag: 'tr' },
+  zh: { local: '中文', spoken: 'Mandarin Chinese', voice: 'bailin', tag: 'zh-Hans' },
+  en: { local: 'English', spoken: 'English', voice: 'gleam', tag: 'en' },
+  ja: { local: '日本語', spoken: 'Japanese', voice: 'harema', tag: 'ja' },
+  ko: { local: '한국어', spoken: 'Korean', voice: 'noeul', tag: 'ko' },
+  fr: { local: 'Français', spoken: 'French', voice: 'brise', tag: 'fr' },
+  es: { local: 'Español', spoken: 'Spanish', voice: 'senda', tag: 'es' },
+  de: { local: 'Deutsch', spoken: 'German', voice: 'nuri', tag: 'de' },
+  it: { local: 'Italiano', spoken: 'Italian', voice: 'marin', tag: 'it' },
+  pt: { local: 'Português', spoken: 'Brazilian Portuguese', voice: 'bossa', tag: 'pt-BR' },
+  hi: { local: 'हिन्दी', spoken: 'Hindi', voice: 'nira', tag: 'hi' },
+  ar: { local: 'العربية', spoken: 'Arabic', voice: 'yomna', tag: 'ar' },
+  tr: { local: 'Türkçe', spoken: 'Turkish', voice: 'yaz', tag: 'tr' },
 } as const
 
 export type Language = keyof typeof languages

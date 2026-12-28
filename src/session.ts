@@ -3,6 +3,8 @@ import { CloudLink } from './cloud'
 import { AudioEngine, AudioIssue, rms } from './audio'
 import { appendText, readPreferences } from './conversation'
 import type { Line, Preferences } from './conversation'
+import { onLocale } from './i18n'
+import type { Text } from './i18n'
 import { readImmersion, saveImmersion } from './immersion'
 import type { Immersion } from './immersion'
 import type { Access } from '../shared/relay'
@@ -32,7 +34,7 @@ interface State {
   immersion: Immersion
   status?: Status
   checking: boolean
-  loginError?: string
+  loginError?: Text
   quick?: boolean
   issue?: Problem
   guest: boolean
@@ -80,8 +82,8 @@ export class Session {
     }
     this.state = {
       checking: true,
-      loginError: login === 'denied' ? '这个账号没有主机权限，请换用已授权的 Google 账号。'
-        : login ? '登录未完成，请重试。' : undefined,
+      loginError: login === 'denied' ? 'loginDenied'
+        : login ? 'loginFailed' : undefined,
       prefs, immersion: readImmersion(), guest: !!this.ticket || this.pocket?.grant.role === 'guest',
       stage: this.pocket ? 'waiting' : this.ticket ? 'guest' : 'idle',
       input: 0, output: 0, seconds: 0, linePair: prefs.pair, lines: [],
@@ -115,7 +117,12 @@ export class Session {
     window.addEventListener('pagehide', this.onHide)
     window.addEventListener('offline', this.onOffline)
     window.addEventListener('online', this.onOnline)
+    // Until a conversation language is chosen, "I speak" follows the app language.
+    const stopLocale = onLocale(() => {
+      if (this.state.stage === 'idle') this.set({ prefs: { ...this.state.prefs, pair: readPreferences().pair } })
+    })
     return () => {
+      stopLocale()
       window.removeEventListener('pageshow', restore)
       document.removeEventListener('visibilitychange', this.onHide)
       window.removeEventListener('hashchange', onInvite)
@@ -161,7 +168,7 @@ export class Session {
       if (prefs.mode !== 'pocket') localStorage.setItem('hi-there:preferences', JSON.stringify({ ...prefs, mode: 'pocket' }))
     } catch { /* Memory only. */ }
   }
-  private signedOut(loginError?: string) {
+  private signedOut(loginError?: Text) {
     this.end()
     this.clear()
     const { status } = this.state
@@ -190,10 +197,10 @@ export class Session {
       const res = await api('status', { cache: 'no-store', signal: AbortSignal.timeout(5000) })
       if (!res.ok) throw Error()
       const status: Status = await res.json()
-      if (!status.authorized && this.state.status?.authorized) this.signedOut('登录已过期，请重新登录。')
+      if (!status.authorized && this.state.status?.authorized) this.signedOut('loginExpired')
       // Two devices need a server to relay audio between them.
-      if (status.login === 'local' && this.state.prefs.mode !== 'text') this.configure({ mode: 'text' })
-      this.set({ status, checking: false })
+      const { prefs } = this.state
+      this.set({ status, checking: false, prefs: status.login === 'local' ? { ...prefs, mode: 'text' } : prefs })
     } catch { this.set({ status: undefined, checking: false }) }
   }
   configure(patch: Partial<Preferences>) {
@@ -486,7 +493,7 @@ export class Session {
   }
   private problem(issue: Problem) {
     const { stage, guest } = this.state
-    if (issue === 'auth' && !guest) return this.signedOut('登录已过期，请重新登录。')
+    if (issue === 'auth' && !guest) return this.signedOut('loginExpired')
     if (issue === 'pairing' || this.state.quick) {
       this.end()
       if (issue === 'pairing') this.set({ issue })

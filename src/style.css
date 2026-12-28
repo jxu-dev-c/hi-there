@@ -19,6 +19,7 @@
   --light-red: #ffebea;
   --shadow: 0 2px 3px #30436f04, 0 8px 22px -6px #38507f16, 0 0 0 1px #455b850a;
   --round-shadow: 0 3px 10px #27385e09, 0 1px 2px #253a6109, inset 0 0 0 1px #263c660b;
+  --forward: 1;
   --pad-x: max(20px, env(safe-area-inset-left), env(safe-area-inset-right));
   --pad-t: max(env(safe-area-inset-top), 0px);
   --pad-b: max(env(safe-area-inset-bottom), 12px);
@@ -28,6 +29,12 @@
   color: var(--ink);
   background: var(--paper);
 }
+[dir=rtl] { --forward: -1 }
+[dir=rtl] .lucide-chevron-right { transform: scaleX(-1) }
+/* Letter spacing breaks joined scripts apart. */
+:lang(ar), :lang(hi) { letter-spacing: 0 !important }
+/* Without this, the Chinese font above draws Japanese characters. */
+:lang(ja) { font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans CJK JP", sans-serif }
 * { box-sizing: border-box }
 body, html, #root { margin: 0; min-height: 100%; overscroll-behavior: none }
 body { -webkit-tap-highlight-color: transparent; line-height: 1.45 }
@@ -42,7 +49,7 @@ h1 { line-height: 1 }
 svg { display: block; flex-shrink: 0 }
 .lucide { stroke-width: 1.9 }
 .sr { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; white-space: nowrap }
-.push { margin-left: auto }
+.push { margin-inline-start: auto }
 .accent { color: var(--accent) }
 .warm { color: var(--orange) }
 .muted { color: var(--muted) }
@@ -64,7 +71,15 @@ svg { display: block; flex-shrink: 0 }
   background: var(--glass); box-shadow: var(--round-shadow); color: var(--ink);
 }
 .tools { display: flex; align-items: center; gap: 11px }
-.brand { display: inline-flex; align-items: center; gap: 9px; font-size: 26px; line-height: 1; font-weight: 730; letter-spacing: -1px }
+.language-menu { position: relative; cursor: pointer }
+.language-menu select { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; font-size: 16px }
+.language-menu:has(:focus-visible) { outline: 3px solid #4c98ff; outline-offset: 2px }
+.pill {
+  display: flex; align-items: center; gap: 6px; height: 44px; padding-inline: 13px; border-radius: 22px; white-space: nowrap;
+  background: var(--glass); box-shadow: var(--round-shadow); font-size: 15px; font-weight: 550;
+}
+.pill svg { color: var(--muted) }
+.brand { display: inline-flex; align-items: center; white-space: nowrap; gap: 9px; font-size: 26px; line-height: 1; font-weight: 730; letter-spacing: -1px }
 .brand .mark { display: block; margin-top: 1px }
 .home, .guest-screen {
   min-height: 100vh; min-height: 100dvh; display: flex; flex-direction: column;
@@ -86,15 +101,15 @@ svg { display: block; flex-shrink: 0 }
 .segmented::before {
   content: ''; pointer-events: none; z-index: -1; background: var(--surface); border-radius: 13px;
   position: absolute; width: calc((100% - var(--inset) * 2) / 3);
-  inset: var(--inset) auto var(--inset) var(--inset); box-shadow: 0 1px 4px #17294419,0 1px 1px #21355b07;
-  transform: translateX(calc(var(--selected) * 100%)); transition: transform .32s cubic-bezier(.25,.8,.23,1.08);
+  inset-block: var(--inset); inset-inline-start: var(--inset); box-shadow: 0 1px 4px #17294419,0 1px 1px #21355b07;
+  transform: translateX(calc(var(--selected) * var(--forward) * 100%)); transition: transform .32s cubic-bezier(.25,.8,.23,1.08);
 }
 .segmented button { font-size: 14px; letter-spacing: -.16px; gap: 5px; color: var(--muted); white-space: nowrap; border-radius: 13px }
 .segmented [aria-pressed=true] { color: var(--ink); font-weight: 640 }
 .segmented [aria-pressed=true] svg { color: var(--accent) }
 .art {
   position: relative; width: 100%; flex: 1 0 148px;
-  display: grid; place-items: center; isolation: isolate; pointer-events: none;
+  display: grid; place-items: center; isolation: isolate; pointer-events: none; direction: ltr;
 }
 .waves { position: absolute; width: clamp(700px, 111vw, 1530px); height: 84%; max-height: 380px; left: 50%; top: 48%; transform: translate(-50%,-50%); z-index: -1; overflow: visible }
 .halo { width: max(112%, 375px); position: absolute; height: 118%; top: -10%; z-index: -2; opacity: .88 }
@@ -132,7 +147,7 @@ svg { display: block; flex-shrink: 0 }
 .language:has(:focus-visible) { outline: 3px solid var(--accent); outline-offset: 2px }
 .language:active { background-color: var(--tint-bg) }
 .lang-name {
-  display: flex; align-items: center; gap: 9px; margin-left: auto;
+  display: flex; align-items: center; gap: 9px; margin-inline-start: auto;
   font-size: 1.06em; color: var(--tint); letter-spacing: -.025em;
 }
 .lang-name strong { font-weight: 660; font-synthesis: weight }
@@ -183,13 +198,13 @@ html:has(dialog[open]) { overflow: hidden }
 .sheet-head { position: relative; padding: 30px 54px 18px; flex: none; text-align: center; touch-action: none; user-select: none }
 .sheet h2 { font-size: 19px; letter-spacing: -.28px; line-height: 1.35; font-weight: 680 }
 .handle { position: absolute; margin: auto; top: 9px; left: 0; right: 0; width: 38px; height: 5px; border-radius: 99px; background: color-mix(in srgb, var(--muted) 33%, transparent) }
-.close { position: absolute; top: 20px; right: 13px; width: 44px; height: 44px; color: var(--muted); background: radial-gradient(circle closest-side, var(--soft) 73%, transparent 77%); box-shadow: none }
+.close { position: absolute; top: 20px; inset-inline-end: 13px; width: 44px; height: 44px; color: var(--muted); background: radial-gradient(circle closest-side, var(--soft) 73%, transparent 77%); box-shadow: none }
 .close svg { stroke-width: 2.3 }
 .sheet-body { overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 4px var(--pad-x) calc(var(--pad-b) + 15px); scrollbar-width: thin }
-.sheet h3 { color: var(--muted); font-size: 14px; font-weight: 500; margin: 20px 0 8px 12px }
+.sheet h3 { color: var(--muted); font-size: 14px; font-weight: 500; margin: 20px 0 8px; margin-inline-start: 12px }
 .sheet h3:first-child { margin-top: 0 }
 .rows { display: flex; flex-direction: column; background: var(--surface); border-radius: 19px; overflow: hidden }
-.row { display: flex; align-items: center; justify-content: flex-start; font-weight: 460; text-align: start; min-height: 56px; font-size: 16px; margin-left: 16px; padding: 5px 16px 5px 0; gap: 11px }
+.row { display: flex; align-items: center; justify-content: flex-start; font-weight: 460; text-align: start; min-height: 56px; font-size: 16px; margin-inline-start: 16px; padding-block: 5px; padding-inline-end: 16px; gap: 11px }
 .row:not(:last-child), .line:not(:last-child) { border-bottom: .7px solid var(--line) }
 .row svg { color: var(--muted) }
 .row svg.accent { color: var(--accent) }
@@ -198,15 +213,15 @@ html:has(dialog[open]) { overflow: hidden }
 .modes .row { min-height: 70px; gap: 14px; font-weight: 570; font-size: 17px }
 .modes .row small { font-weight: 420; margin-top: 1px }
 .modes .row[aria-pressed=true] > svg { color: var(--accent) }
-.volume-rows .tint-0 { gap: 9px; padding-right: 5px }
-.volume-rows .tint-0 input:last-child { margin-right: 11px }
+.volume-rows .tint-0 { gap: 9px; padding-inline-end: 5px }
+.volume-rows .tint-0 input:last-child { margin-inline-end: 11px }
 .volume-label { font-size: 14px; width: 38%; min-width: 90px; color: var(--tint); font-weight: 550 }
 .volume-rows input { flex: 1; min-width: 0; margin: 0; accent-color: var(--tint); height: 44px }
 .volume-rows .icon-button { box-shadow: none; background: none }
-.toggle { display: inline-flex; background: color-mix(in srgb, var(--muted) 22%, transparent); width: 49px; height: 30px; border-radius: 18px; padding: 2px; transition: background-color .2s }
+.toggle { display: inline-flex; flex-shrink: 0; background: color-mix(in srgb, var(--muted) 22%, transparent); width: 49px; height: 30px; border-radius: 18px; padding: 2px; transition: background-color .2s }
 .toggle span { width: 26px; height: 26px; background: white; border-radius: 50%; box-shadow: 0 2px 6px #00152d25, 0 0 1px #10101033; transition: transform .22s cubic-bezier(.2,.85,.3,1) }
 [aria-checked=true] .toggle { background: #29c765 }
-[aria-checked=true] .toggle span { transform: translateX(19px) }
+[aria-checked=true] .toggle span { transform: translateX(calc(19px * var(--forward))) }
 .fine, .version { font-size: 13px; line-height: 1.6; color: var(--muted); margin: 11px 11px 0 }
 .version { text-align: center; font-size: 12px; color: var(--subtle); margin-top: 18px }
 .intro { font-size: 15px; text-align: center; color: var(--muted); line-height: 1.6 }
@@ -219,7 +234,7 @@ html:has(dialog[open]) { overflow: hidden }
 .empty strong { font-size: 18px; font-weight: 610 }
 .empty p { font-size: 15px; line-height: 1.58; color: var(--muted) }
 .record-info { font-size: 14px; padding: 0 9px 12px; color: var(--muted); font-variant-numeric: tabular-nums }
-.line { padding: 17px 18px 15px 0; margin-left: 18px }
+.line { padding-block: 17px 15px; padding-inline-end: 18px; margin-inline-start: 18px }
 .line > div { display: flex; justify-content: space-between; align-items: center; font-size: 13px; font-weight: 580; color: var(--tint) }
 .line time { color: var(--subtle); font-size: 12px; font-weight: 430; font-variant-numeric: tabular-nums }
 .line p { font-size: 17px; margin-top: 7px; line-height: 1.45; overflow-wrap: anywhere; user-select: text }
@@ -246,9 +261,9 @@ html:has(dialog[open]) { overflow: hidden }
 }
 .live-bar { display: flex; align-items: center; justify-content: space-between; min-height: clamp(64px,9.8svh,93px); flex-shrink: 0 }
 .status { display: flex; align-items: center; font-size: 16px; font-weight: 610; gap: 8px }
-.status i { width: 9px; height: 9px; border-radius: 50%; background: #1fbd72; box-shadow: 0 0 0 4px #19c47118; margin: 0 4px 0 5px }
+.status i { width: 9px; height: 9px; border-radius: 50%; background: #1fbd72; box-shadow: 0 0 0 4px #19c47118; margin-inline: 5px 4px }
 .paused .status i { background: var(--orange); box-shadow: 0 0 0 4px #ff8d321a }
-.status time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 15px; font-weight: 500; margin-left: 5px }
+.status time { font-variant-numeric: tabular-nums; color: var(--muted); font-size: 15px; font-weight: 500; margin-inline-start: 5px }
 .icon-button.pressed { background: var(--light-blue); color: var(--accent) }
 .views { flex: 1; display: flex; flex-direction: column; min-height: 0 }
 .viewport {
@@ -267,7 +282,7 @@ html:has(dialog[open]) { overflow: hidden }
 .view-text p + p { margin-top: 13px }
 .view-text p:not(:last-child) { color: var(--muted) }
 .view-text .placeholder { font-weight: 460; font-size: .84em; color: var(--subtle); letter-spacing: -.02em }
-.go-last { position: absolute; bottom: 14px; right: 18px; color: var(--tint) }
+.go-last { position: absolute; bottom: 14px; inset-inline-end: 18px; color: var(--tint) }
 .divider { height: clamp(30px,5.6svh,59px); display: flex; align-items: center; justify-content: center; color: var(--accent) }
 .divider .bars { height: 62%; width: 79px }
 .paused .bars { color: var(--subtle) }
@@ -305,6 +320,9 @@ html:has(dialog[open]) { overflow: hidden }
   .language { padding-inline: 16px; font-size: 1.2rem }
   .lang-name { gap: 4px }
   .brand { font-size: 23px }
+  .topbar .tools { gap: 6px }
+  .pill { padding-inline: 10px; gap: 3px; font-size: 14px }
+  .pill .lucide-globe { display: none }
   .views { gap: 0 }
   .volume-label { font-size: 13px }
 }
@@ -383,7 +401,7 @@ html:has(dialog[open]) { overflow: hidden }
 @media (max-width: 379px) {
   .live-bar .tools { gap: 4px }
   .status { gap: 5px; font-size: 15px }
-  .status time { margin-left: 2px; font-size: 14px }
+  .status time { margin-inline-start: 2px; font-size: 14px }
 }
 .guest-screen .text-button { width: auto; font-size: 16px }
 
@@ -423,6 +441,7 @@ html:has(dialog[open]) { overflow: hidden }
 .step-copy { position: relative; text-wrap: balance }
 .step-copy > span, .paired-note { color: var(--accent); font-size: 15px; font-weight: 600 }
 .step-copy h2 { font-size: clamp(24px, 6.8vw, 32px); letter-spacing: -.025em; margin: 8px 0 12px }
+.step-copy p, .guest-center p, .empty p { white-space: pre-line }
 .step-copy p { color: var(--muted); font-size: clamp(14px, 4vw, 17px); line-height: 1.75 }
 .step-actions { margin-top: clamp(24px, 5svh, 52px); width: 100% }
 .step-actions .primary { min-height: 62px; font-size: 19px; margin-bottom: 9px }

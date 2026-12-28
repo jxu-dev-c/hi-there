@@ -1,22 +1,23 @@
 import { validConfig } from '../shared/protocol'
 import type { Config, Side, Update } from '../shared/protocol'
+import { locale } from './i18n'
 
 export interface Preferences extends Config {
   volume: number
   awake: boolean
 }
-export const defaults: Preferences = {
-  pair: ['zh', 'en'], mode: 'pocket', volume: 0.85, awake: true,
-}
+const defaults = (): Preferences => ({
+  pair: locale() === 'en' ? ['en', 'zh'] : [locale(), 'en'], mode: 'pocket', volume: 0.85, awake: true,
+})
 export function readPreferences(): Preferences {
   try {
     const stored = localStorage.getItem('hi-there:preferences')
-    if (!stored) return defaults
+    if (!stored) return defaults()
     const prefs: Preferences = JSON.parse(stored)
     if (validConfig(prefs) && typeof prefs.volume === 'number' && prefs.volume >= 0 && prefs.volume <= 1
       && typeof prefs.awake === 'boolean') return prefs
   } catch { /* Storage may be unavailable or malformed. */ }
-  return defaults
+  return defaults()
 }
 
 export type Line = {

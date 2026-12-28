@@ -87,7 +87,7 @@ try {
       : 'The first train leaves at seven thirty. You can buy tickets at the station.'
   const ask = Buffer.concat([silence(600), synth('Tingting', 200, question), silence(5900)])
   const input = Buffer.concat([ask, synth(fr ? 'Jacques' : 'Samantha', 165, answer), silence(7000)])
-  const options = { isMobile: true, viewport: { width: 393, height: 852 }, hasTouch: true, serviceWorkers: 'block' as const }
+  const options = { locale: 'zh-CN', isMobile: true, viewport: { width: 393, height: 852 }, hasTouch: true, serviceWorkers: 'block' as const }
   const host = await browser.newPage(options)
   const guest = await browser.newPage(options)
   await host.goto(app.url)
@@ -110,8 +110,8 @@ try {
   await guest.getByRole('button', { name:'我在耳机里听到了' }).click()
   // Exclude the headphone test tone from translation timing and level checks.
   await guest.evaluate(() => { Object.assign(Reflect.get(window, 'smoke'), { first: 0, last: 0, voiced: 0, peak: 0 }) })
-  if (fr) await host.getByRole('combobox', {name:'You speak'}).selectOption('fr')
-  await host.getByRole('button', { name:'Start', exact:true }).click()
+  if (fr) await host.getByRole('combobox', {name:'对方说'}).selectOption('fr')
+  await host.getByRole('button', { name:'开始', exact:true }).click()
   await Promise.all([host,guest].map(p => p.locator('.live .live-actions').waitFor({ timeout:30_000 })))
   const start = await host.evaluate(() => {
     navigator.mediaDevices.dispatchEvent(new Event('devicechange'))

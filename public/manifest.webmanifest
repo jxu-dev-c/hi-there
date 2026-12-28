@@ -1,8 +1,8 @@
 {
-  "name": "Hi There · 双人同传",
+  "name": "Hi There",
   "short_name": "Hi There",
-  "description": "两人面对面的实时语音翻译",
-  "lang": "zh-Hans",
+  "description": "Live face-to-face interpreting for two people",
+  "lang": "en",
   "display": "standalone",
   "start_url": "./",
   "scope": "./",
