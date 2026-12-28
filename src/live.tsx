@@ -1,21 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowUpDown, Headphones, History, LoaderCircle, Pause, Play, Settings, Square, X, Volume2, VolumeX, ArrowDown, Waves } from 'lucide-react'
 import { hostSide, languages, listenerSide } from '../shared/protocol'
-import type { Language, Side } from '../shared/protocol'
-import { Brand, IconButton, sideLabel } from './ui'
+import type { Side } from '../shared/protocol'
+import { Brand, IconButton } from './ui'
 import type { Props, Snapshot } from './ui'
 import { SoundBars } from './art'
-import { issueText } from './messages'
-import { listener } from './listener'
+import { copies, useCopy } from './i18n'
+import { LanguageMenu } from './language'
 import { duration } from './conversation'
 
-const waiting = {
-  zh: '等待对方说话…', en: 'Waiting for speech…', ja: '相手の話を待っています…', ko: '상대방의 말을 기다리는 중…',
-  fr: 'En attente de parole…', es: 'Esperando a que hablen…', it: 'In attesa di una voce…', de: 'Warte auf Sprache…',
-  pt: 'Aguardando fala…', hi: 'बोलने की प्रतीक्षा है…', ar: 'في انتظار الكلام…', tr: 'Konuşma bekleniyor…',
-}
-
 function Viewport({ state, side, flipped = false }: { state: Snapshot, side: Side, flipped?: boolean }) {
+  const t = useCopy()
   const { prefs, lines, output } = state
   const code = prefs.pair[side]
   const text = useMemo(() => lines.filter(line => line.side === side)
@@ -29,61 +24,52 @@ function Viewport({ state, side, flipped = false }: { state: Snapshot, side: Sid
   return <section className={'viewport tint-' + side + (flipped ? ' flipped' : '')} aria-label={languages[code].local}>
     <div className="view-heading">
       <div>{sound && (prefs.volume ? <Volume2 size={17}/> : <VolumeX size={17}/>)}
-        <span>{sideLabel(prefs.mode, side)} · </span><span lang={languages[code].tag}>{languages[code].local}</span>
+        {sound && <span>{side === listenerSide ? t.myHeadphones : t.outLoud} · </span>}<span lang={languages[code].tag}>{languages[code].local}</span>
       </div>
       {sound && <SoundBars level={output} />}
     </div>
     <div className="view-text" ref={scroll} lang={languages[code].tag}
       onScroll={e => { const el = e.currentTarget; setLatest(el.scrollHeight - el.scrollTop - el.clientHeight < 44) }}>
       {text.length ? text
-        : <p className="placeholder" dir="auto">{waiting[code]}</p>}
+        : <p className="placeholder" dir="auto">{copies[code].waitingSpeech}</p>}
     </div>
-    {!latest && <IconButton label="回到最新译文" className="go-last" onClick={() => setLatest(true)}><ArrowDown size={18}/></IconButton>}
+    {!latest && <IconButton label={t.latest} className="go-last" onClick={() => setLatest(true)}><ArrowDown size={18}/></IconButton>}
   </section>
 }
 
 function CallActions({ session, state }: Pick<Props, 'session' | 'state'>) {
-  const { guest, prefs, stage } = state
+  const t = useCopy()
+  const { guest, stage } = state
   const active = stage === 'live'
-  const language = prefs.pair[0]
-  const copy = listener(language)
-  const [end, resume] = actions[language]
   return (
-    <div className="live-actions" lang={languages[language].tag}>
+    <div className="live-actions">
       {!guest ? <button className={active ? 'secondary pause' : 'primary'} onClick={() => {
         if (active) session.pause()
         else void session.begin({ resume: true })
-      }}>{active ? <><Pause fill="currentColor" size={18}/>{copy.pause}</> : <><Play size={19} fill="currentColor"/>{resume}</>}</button>
-        : active ? <button className="secondary" onClick={() => session.pause()}><Pause size={18}/>{copy.pause}</button> :
-          <span className="muted">{copy.waiting}</span>}
-      <button className="stop" onClick={() => session.finish()}><Square size={15} fill="currentColor"/>{guest ? copy.leave : end}</button>
+      }}>{active ? <><Pause fill="currentColor" size={18}/>{t.pause}</> : <><Play size={19} fill="currentColor"/>{t.resume}</>}</button>
+        : active ? <button className="secondary" onClick={() => session.pause()}><Pause size={18}/>{t.pause}</button> :
+          <span className="muted">{t.resumeOnMic}</span>}
+      <button className="stop" onClick={() => session.finish()}><Square size={15} fill="currentColor"/>{guest ? t.leave : t.end}</button>
     </div>
   )
 }
 
-const actions: Record<Language, [end: string, resume: string]> = {
-  zh: ['结束', '继续同传'], en: ['End', 'Resume'], ja: ['終了', '再開'], ko: ['종료', '계속'],
-  fr: ['Fin', 'Reprendre'], es: ['Finalizar', 'Reanudar'], de: ['Ende', 'Weiter'], it: ['Fine', 'Riprendi'],
-  pt: ['Encerrar', 'Retomar'], hi: ['समाप्त', 'जारी रखें'], ar: ['إنهاء', 'متابعة'], tr: ['Bitir', 'Devam et'],
-}
-
 export function Live({ session, state, show }: Props) {
+  const t = useCopy()
   const { prefs, guest, stage, seconds } = state
   const active = stage === 'live'
-  const language = prefs.pair[0]
-  const copy = listener(language)
   const single = prefs.mode !== 'text'
   const [face, setFace] = useState(true)
-  return <main lang={guest ? languages[language].tag : 'zh-Hans'} className={'live' + (active ? '' : ' paused')}>
+  return <main className={'live' + (active ? '' : ' paused')}>
     <header className="live-bar">
-      <div className="status" lang={languages[language].tag}><i/>{active ? copy.live : copy.paused}<time>{duration(seconds)}</time></div>
+      <div className="status"><i/>{active ? t.live : t.paused}<time>{duration(seconds)}</time></div>
       <div className="tools">
-        {!guest && <IconButton label="核对原话" onClick={() => show('history')}><History size={21}/></IconButton>}
-        {!single && <IconButton label="翻转对方的字幕" className={face ? 'pressed' : ''} onClick={() => setFace(!face)}><ArrowUpDown size={21}/></IconButton>}
-        {guest && <IconButton label="沉浸收听" className={state.immersion.on ? 'pressed' : ''} onClick={() => show('immersion')}><Waves size={21}/></IconButton>}
-        {guest ? <IconButton label={copy.volume} onClick={() => session.configure({ volume: prefs.volume ? 0 : 0.85 })}>
+        {!guest && <IconButton label={t.checkOriginal} onClick={() => show('history')}><History size={21}/></IconButton>}
+        {!single && <IconButton label={t.flip} className={face ? 'pressed' : ''} onClick={() => setFace(!face)}><ArrowUpDown size={21}/></IconButton>}
+        {guest && <IconButton label={t.immersion} className={state.immersion.on ? 'pressed' : ''} onClick={() => show('immersion')}><Waves size={21}/></IconButton>}
+        {guest ? <IconButton label={t.voice} onClick={() => session.configure({ volume: prefs.volume ? 0 : 0.85 })}>
           {prefs.volume ? <Volume2 size={21}/> : <VolumeX size={21}/>}
-        </IconButton> : <IconButton label="设置" onClick={() => show('settings')}><Settings size={22}/></IconButton>}
+        </IconButton> : <IconButton label={t.settings} onClick={() => show('settings')}><Settings size={22}/></IconButton>}
       </div>
     </header>
     <div className={'views' + (single ? ' single' : '')}>
@@ -93,49 +79,51 @@ export function Live({ session, state, show }: Props) {
         <Viewport state={state} side={0}/>
       </>}
     </div>
-    {single && <p className="solo-status">{guest ? copy.mutedMic : '口袋机已连接 · 本机收音并外放'}</p>}
+    {single && <p className="solo-status">{guest ? t.listeningOnly : t.pocketConnected}</p>}
     <CallActions session={session} state={state}/>
   </main>
 }
 
 export function Guest({ session, state, show }: Props) {
+  const t = useCopy()
   const { stage, issue } = state
   return <main className="guest-screen">
-    <header className="topbar"><Brand/></header>
+    <header className="topbar"><Brand/><LanguageMenu/></header>
     <div className="guest-center" aria-live="polite">
       <div className="round-symbol"><Headphones size={38}/></div>
       {stage === 'waiting' ? <>
-        <h2>已配对，等待收音机</h2>
-        <p>在收音机上打开同一站点，连接会自动恢复。</p>
+        <h2>{t.waitingMic}</h2>
+        <p>{t.waitingMicHelp}</p>
       </> : stage === 'left' ? <>
-        <h2>{issue ? issueText[issue][0] : '收听已结束'}</h2>
-        <p>{issue ? issueText[issue][1] : '如需再次配对，请扫描另一台设备上的配对码。'}</p>
-        <button className="text-button" onClick={() => location.reload()}>返回首页</button>
+        <h2>{issue ? t.issues[issue][0] : t.listeningEnded}</h2>
+        <p>{issue ? t.issues[issue][1] : t.listeningEndedHelp}</p>
+        <button className="text-button" onClick={() => location.reload()}>{t.home}</button>
       </> : stage === 'paired' || stage === 'testing' ? <>
-        <h2>{issue ? issueText[issue][0] : '把耳机连到这台设备'}</h2>
-        <p>{issue ? '配对已保留。请检查耳机连接，再试一次。' : '这里是你的口袋机。戴好耳机后，轻点下方按钮播放提示音。'}</p>
+        <h2>{issue ? t.issues[issue][0] : t.connectHeadphones}</h2>
+        <p>{issue ? t.stillPaired : t.connectHeadphonesHelp}</p>
         <button className="primary" disabled={stage === 'testing'} onClick={() => void session.testHeadphones()}>
-          <Volume2 size={21}/>{stage === 'testing' ? '正在试音…' : '播放提示音'}
+          <Volume2 size={21}/>{stage === 'testing' ? t.testing : t.playTone}
         </button>
       </> : stage === 'tested' ? <>
-        <h2>声音只从耳机传出吗？</h2>
-        <p>蓝牙断开时系统可能切到外放。请在摘下耳机前暂停同传。</p>
-        <button className="primary" onClick={() => void session.confirmHeadphones()}>我在耳机里听到了</button>
-        <button className="text-button" onClick={() => void session.testHeadphones()}>再听一次</button>
+        <h2>{t.onlyHeadphones}</h2>
+        <p>{t.onlyHeadphonesHelp}</p>
+        <button className="primary" onClick={() => void session.confirmHeadphones()}>{t.heard}</button>
+        <button className="text-button" onClick={() => void session.testHeadphones()}>{t.playAgain}</button>
       </> : stage === 'armed' ? <>
-        <h2>搞定！可以熄屏了</h2>
-        <p>保持蓝牙耳机连接，把这台设备放进口袋。<br/>在收音机上选语言，点 Start 即可。</p>
-        <p className="fine">{state.quick ? '已结束，2 分钟内可直接再开始。' : '待机保持连接，不开麦、不计费。'}</p>
-        <button className="text-button" onClick={() => show('immersion')}><Waves size={18}/>沉浸收听 · {state.immersion.on ? '已开启' : '未开启'}</button>
-      </> : <h2>正在连接…</h2>}
-      {stage !== 'left' && <button className="text-button muted" onClick={() => session.end()}>解除配对</button>}
+        <h2>{t.ready}</h2>
+        <p>{t.readyHelp}</p>
+        <p className="fine">{state.quick ? t.endedNote : t.standbyNote}</p>
+        <button className="text-button" onClick={() => show('immersion')}><Waves size={18}/>{t.immersion} · {state.immersion.on ? t.on : t.off}</button>
+      </> : <h2>{t.connecting}</h2>}
+      {stage !== 'left' && <button className="text-button muted" onClick={() => session.end()}>{t.unpair}</button>}
     </div>
   </main>
 }
 
 export function Loading({ session, state }: Props) {
+  const t = useCopy()
   return <div className="loading" role="status"><LoaderCircle className="spinner" size={29}/>
-    <strong>{state.stage === 'opening' ? '准备音频…' : '正在连接…'}</strong>
-    <button className="text-button" onClick={() => session.cancel()}><X size={16}/>取消</button>
+    <strong>{state.stage === 'opening' ? t.preparingAudio : t.connecting}</strong>
+    <button className="text-button" onClick={() => session.cancel()}><X size={16}/>{t.cancel}</button>
   </div>
 }

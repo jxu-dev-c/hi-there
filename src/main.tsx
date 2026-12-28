@@ -3,12 +3,14 @@ import { createRoot } from 'react-dom/client'
 import { ErrorView, Help, HistoryView, Home, ImmersionSettings, Login, Settings, Sheet } from './ui'
 import type { View } from './ui'
 import { Guest, Live, Loading } from './live'
+import { useCopy } from './i18n'
 import { Session } from './session'
 import './style.css'
 
 const session = new Session()
 
 function App() {
+  const t = useCopy()
   const state = useSyncExternalStore(session.subscribe, session.get)
   const [view, show] = useState<View>(null)
   useEffect(() => session.mount(), [])
@@ -22,12 +24,12 @@ function App() {
   if (!guest && !state.status?.authorized && stage === 'idle') return <Login {...props}/>
   return <>
     {active ? <Live {...props}/> : guest ? <Guest {...props}/> : <Home {...props}/>}
-    {loading && !guest ? <Sheet title="准备同传"  close={cancel} compact><Loading {...props}/></Sheet>
+    {loading && !guest ? <Sheet title={t.preparing} close={cancel} compact><Loading {...props}/></Sheet>
       : state.issue && !guest ? <ErrorView {...props}/>
-      : view === 'history' ? <Sheet title="对话记录" close={close}><HistoryView {...props}/></Sheet>
-      : view === 'settings' ? <Sheet title="设置" close={close}><Settings {...props}/></Sheet>
-      : view === 'immersion' && guest && (active || stage === 'armed') ? <Sheet title="沉浸收听" close={close} compact><ImmersionSettings {...props}/></Sheet>
-      : view === 'help' ? <Sheet title="使用指南" close={close}><Help mode={prefs.mode}/></Sheet>
+      : view === 'history' ? <Sheet title={t.history} close={close}><HistoryView {...props}/></Sheet>
+      : view === 'settings' ? <Sheet title={t.settings} close={close}><Settings {...props}/></Sheet>
+      : view === 'immersion' && guest && (active || stage === 'armed') ? <Sheet title={t.immersion} close={close} compact><ImmersionSettings {...props}/></Sheet>
+      : view === 'help' ? <Sheet title={t.guide} close={close}><Help mode={prefs.mode}/></Sheet>
       : null}
   </>
 }

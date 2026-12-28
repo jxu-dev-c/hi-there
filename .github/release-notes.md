@@ -1,5 +1,7 @@
 打开网页即可安装，无需应用商店、开发者账号或服务器。
 
+界面支持 12 种语言，可在开始界面或设置中切换。
+
 1. 准备一个 [OpenAI API 密钥](https://platform.openai.com/api-keys)。建议为它单独建一个项目，并设置[支出上限](https://developers.openai.com/api/docs/guides/spend-limits)。
 2. 用手机打开 **https://jxu-dev-c.github.io/hi-there/** 并安装：
    - **iPhone / iPad**：点「分享 → 添加到主屏幕」。
